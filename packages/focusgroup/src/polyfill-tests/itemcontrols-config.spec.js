@@ -56,14 +56,13 @@ test("itemcontrols defaults belong to behavior config, not behavior tokens", asy
   await setupPage(page, project, "<main></main>");
   expect(
     await page.evaluate(async () => {
-      const { BehaviorMap, BehaviorToken, ModifierToken } = await import(
+      const { BehaviorMap, BehaviorToken } = await import(
         "/build/constants.mjs"
       );
       return {
         feed: BehaviorMap.feed.itemControls,
         grid: BehaviorMap.grid.itemControls,
         toolbar: BehaviorMap.toolbar.itemControls,
-        modifier: ModifierToken.ITEMCONTROLS,
         modifierIsBehavior:
           Object.values(BehaviorToken).includes("itemcontrols") ||
           Object.values(BehaviorToken).includes("noitemcontrols"),
@@ -73,7 +72,6 @@ test("itemcontrols defaults belong to behavior config, not behavior tokens", asy
     feed: true,
     grid: true,
     toolbar: false,
-    modifier: "itemcontrols",
     modifierIsBehavior: false,
   });
 });

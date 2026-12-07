@@ -603,3 +603,180 @@ test("fullscreen changes reconcile inactive feed controls without DOM mutations"
   await page.waitForFunction(() => !document.fullscreenElement);
   await expect(control).toHaveAttribute("tabindex", "-1");
 });
+
+for (const behavior of ["feed", "grid manual"]) {
+  test(`${behavior}: popover state changes without mutations reconcile and disconnect cleanly`, async ({
+    page,
+  }, { project }) => {
+    await setupPage(
+      page,
+      project,
+      `<style>[popover] { display: block !important; position: static !important; }</style>
+      <div focusgroup="${behavior}" data-testid="owner">
+        <div focusgrouprow>
+          <div tabindex="0" data-testid="active">Active</div>
+          <div tabindex="0">Inactive
+            <section popover="manual" focusgroup="none" data-testid="popover">
+              <button data-testid="control">Control</button>
+            </section>
+          </div>
+        </div>
+      </div>`,
+    );
+    const popover = page.getByTestId("popover");
+    const control = page.getByTestId("control");
+    await page.getByTestId("active").focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    await popover.evaluate((element) => element.showPopover());
+    await expect(control).not.toHaveAttribute("tabindex");
+    await popover.evaluate((element) => element.hidePopover());
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    expect(
+      await page.getByTestId("owner").evaluate(async (owner) => {
+        const group = globalThis.__FOCUSGROUP_POLYFILL__.m.get(owner);
+        group.disconnect();
+        let updates = 0;
+        group.update = () => updates++;
+        owner.querySelector("[popover]").showPopover();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return updates;
+      }),
+    ).toBe(0);
+    await expect(control).not.toHaveAttribute("tabindex");
+  });
+
+  test(`${behavior}: dynamic popover boundaries release and suppress inactive controls`, async ({
+    page,
+  }, { project }) => {
+    await setupPage(
+      page,
+      project,
+      `<div focusgroup="${behavior}" data-testid="owner">
+        <div focusgrouprow>
+          <div tabindex="0" data-testid="active">Active</div>
+          <div tabindex="0">Inactive
+            <section focusgroup="none" data-testid="popover">
+              <button data-testid="control">Control</button>
+              <button data-testid="another">Another</button>
+            </section>
+          </div>
+        </div>
+      </div>
+      <button data-testid="after">After</button>`,
+    );
+    const active = page.getByTestId("active");
+    const popover = page.getByTestId("popover");
+    const control = page.getByTestId("control");
+    await active.focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    await popover.evaluate((element) => {
+      element.popover = "manual";
+      element.showPopover();
+    });
+    await expect(control).not.toHaveAttribute("tabindex");
+    await page.getByTestId("another").focus();
+    await pressTab(page, project, true);
+    await expect(control).toBeFocused();
+    await popover.evaluate((element) => {
+      element.hidePopover();
+      element.removeAttribute("popover");
+    });
+    await active.focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    await pressTab(page, project);
+    await expect(page.getByTestId("after")).toBeFocused();
+
+    await popover.evaluate((element) => {
+      element.popover = "manual";
+    });
+    await expect(control).not.toHaveAttribute("tabindex");
+    await popover.evaluate((element) => element.showPopover());
+    await expect(control).not.toHaveAttribute("tabindex");
+    await popover.evaluate((element) => {
+      element.hidePopover();
+      element.showPopover();
+      element.hidePopover();
+      element.removeAttribute("popover");
+    });
+    await expect(control).toHaveAttribute("tabindex", "-1");
+  });
+
+  test(`${behavior}: dialog visibility and modal transitions reconcile controls`, async ({
+    page,
+  }, { project }) => {
+    await setupPage(
+      page,
+      project,
+      `<div focusgroup="${behavior}">
+        <div focusgrouprow>
+          <div tabindex="0" data-testid="active">Active</div>
+          <div tabindex="0">Inactive
+            <dialog ${behavior === "feed" ? "" : 'focusgroup="none"'} data-testid="dialog"><button focusgroup="none" data-testid="control">Control</button></dialog>
+          </div>
+        </div>
+      </div>
+      <button data-testid="after">After</button>`,
+    );
+    const active = page.getByTestId("active");
+    const dialog = page.getByTestId("dialog");
+    const control = page.getByTestId("control");
+    await active.focus();
+    await dialog.evaluate((element) => element.show());
+    await active.focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    await pressTab(page, project);
+    await expect(page.getByTestId("after")).toBeFocused();
+
+    await dialog.evaluate((element) => {
+      element.close();
+      element.showModal();
+    });
+    await expect(control).not.toHaveAttribute("tabindex", "-1");
+    await dialog.evaluate((element) => element.close());
+    await active.focus();
+    await dialog.evaluate((element) => element.show());
+    await active.focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    await dialog.evaluate((element) => element.close());
+    await expect(control).not.toHaveAttribute("tabindex");
+  });
+
+  test(`${behavior}: initially open dialog becomes modal in the same task`, async ({
+    page,
+  }, { project }) => {
+    await setupPage(
+      page,
+      project,
+      `<div focusgroup="${behavior}">
+        <div focusgrouprow>
+          <div tabindex="0" data-testid="active">Active</div>
+          <div tabindex="0">Inactive
+            <dialog ${behavior === "feed" ? "" : 'focusgroup="none"'} open data-testid="dialog">
+              <button focusgroup="none" data-testid="control">Control</button>
+              <button focusgroup="none" data-testid="another">Another</button>
+            </dialog>
+          </div>
+        </div>
+      </div>`,
+    );
+    const active = page.getByTestId("active");
+    const dialog = page.getByTestId("dialog");
+    const control = page.getByTestId("control");
+    await active.focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    await dialog.evaluate((element) => {
+      element.close();
+      element.showModal();
+    });
+    await expect(control).not.toHaveAttribute("tabindex");
+    await page.getByTestId("another").focus();
+    await pressTab(page, project, true);
+    await expect(control).toBeFocused();
+    await dialog.evaluate((element) => {
+      element.close();
+      element.show();
+    });
+    await active.focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+  });
+}

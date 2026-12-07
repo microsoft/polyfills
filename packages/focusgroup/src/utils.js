@@ -6,7 +6,6 @@ import {
   BehaviorMap,
   BehaviorToken,
   DatasetName,
-  ModifierToken,
 } from "./constants.js";
 import { managedTabindex } from "./item-controls.js";
 import { createTreeWalker, getParentElement } from "./shadow-utils/index.js";
@@ -27,7 +26,7 @@ export function hasDocument() {
  * `shouldPolyfillV2()` below for why — so this only reports native support
  * for the V1 surface (`document.body.focusGroup`).
  *
- * @param {BehaviorToken | ModifierToken | null} [behavior]
+ * @param {BehaviorToken | "itemcontrols" | "noitemcontrols" | null} [behavior]
  * @returns {boolean}
  */
 export function supportsFocusGroup(behavior) {
@@ -91,10 +90,10 @@ export function shouldDeferToNative(definition) {
   return (
     !shouldPolyfillV2(definition) &&
     supportsFocusGroup(behavior) &&
-    (!itemcontrols || supportsFocusGroup(ModifierToken.ITEMCONTROLS)) &&
+    (!itemcontrols || supportsFocusGroup("itemcontrols")) &&
     (!noitemcontrols ||
-      !supportsFocusGroup(ModifierToken.ITEMCONTROLS) ||
-      supportsFocusGroup(ModifierToken.NOITEMCONTROLS))
+      !supportsFocusGroup("itemcontrols") ||
+      supportsFocusGroup("noitemcontrols"))
   );
 }
 
@@ -126,8 +125,8 @@ export function parseDefinition(owner) {
   const behavior =
     tokens.find((token) => BEHAVIOR_TOKENS.includes(token)) ?? null;
   const base = BehaviorMap[behavior];
-  const hasItemControls = tokens.includes(ModifierToken.ITEMCONTROLS);
-  const hasNoItemControls = tokens.includes(ModifierToken.NOITEMCONTROLS);
+  const hasItemControls = tokens.includes("itemcontrols");
+  const hasNoItemControls = tokens.includes("noitemcontrols");
   let wrap = base?.wrap ?? false;
   if (tokens.includes("wrap")) {
     wrap = true;

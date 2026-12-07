@@ -40,6 +40,12 @@ export class ObservableItemCollection {
   /** @type {Set<{element: HTMLElement, oldValue: string|null}>} */
   #managedWrites = new Set();
 
+  /** @type {Set<Element>} */
+  #popovers = new Set();
+
+  /** @type {(() => void)|null} */
+  #onToggle = null;
+
   /**
    * @param {HTMLElement} owner
    * @param {(records: MutationRecord[]) => void} onRecords
@@ -48,6 +54,14 @@ export class ObservableItemCollection {
    */
   startObserving(owner, onRecords, options, createObserver) {
     this.#owner = owner;
+    if (options.attributeFilter?.includes("popover")) {
+      this.#onToggle = () => {
+        this.capture();
+        this.#deliver?.();
+        this.#rendering = null;
+        onRecords([]);
+      };
+    }
     const captureRendering = () => {
       const result = new Map();
       const walker = createTreeWalker(
@@ -87,6 +101,14 @@ export class ObservableItemCollection {
         }
       }
       this.#rendering = null;
+      if (
+        records.some(
+          (record) =>
+            record.type === "childList" || record.attributeName === "popover",
+        )
+      ) {
+        this.#observePopovers();
+      }
       onRecords(records);
       if (renderingOnly) {
         this.#rendering = captureRendering();
@@ -98,6 +120,7 @@ export class ObservableItemCollection {
         this.capture();
         this.#deliver?.();
         this.#rendering = null;
+        this.#observePopovers();
         onRecords(records);
         return;
       }
@@ -105,11 +128,46 @@ export class ObservableItemCollection {
       this.#deliver?.();
     });
     this.#observer.observe(owner, options);
+    this.#observePopovers();
     registerObserver(owner, this);
+  }
+
+  #observePopovers() {
+    if (!this.#onToggle) {
+      return;
+    }
+    const next = new Set();
+    const walker = createTreeWalker(
+      this.#owner.ownerDocument,
+      this.#owner,
+      NodeFilter.SHOW_ELEMENT,
+    );
+    do {
+      const element = /** @type {Element} */ (walker.currentNode);
+      if (element.hasAttribute("popover")) {
+        next.add(element);
+        if (!this.#popovers.has(element)) {
+          // toggle is neither bubbling nor composed, so listen on the element,
+          // including shadow-internal and assigned popovers.
+          element.addEventListener("toggle", this.#onToggle);
+        }
+      }
+    } while (walker.nextNode());
+    for (const element of this.#popovers) {
+      if (!next.has(element)) {
+        element.removeEventListener("toggle", this.#onToggle);
+      }
+    }
+    this.#popovers = next;
   }
 
   stopObserving() {
     this.capture();
+    for (const element of this.#popovers) {
+      element.removeEventListener("toggle", this.#onToggle);
+    }
+    this.#popovers.clear();
+    this.#onToggle = null;
     unregisterObserver(this.#owner, this);
     this.#observer?.disconnect();
     this.#observer = null;

@@ -63,7 +63,13 @@ synchronous author focus redirection (including opted-out controls and exits),
 and overlapping observer registration orders for nested owners.
 `itemcontrols-shadow.spec.js` covers shadow-internal script/pointer focus and
 listener teardown, focus inside slotted grid cells, and slot assignment changes
-for shadow-owned items and controls. A Chromium fullscreen regression checks that
+for shadow-owned items and controls, including dialog transitions.
+`itemcontrols-lifecycle.spec.js` covers dialog opening, closing and rapid
+non-modal/modal transitions in feeds and grids, plus popover state changes,
+dynamic `popover` attributes, and listener teardown. Popover `toggle` listeners
+are attached directly because the event neither bubbles nor crosses shadow
+boundaries; shadow-internal and assigned popovers are also covered.
+A Chromium fullscreen regression checks that
 shadow-internal fullscreen content remains a top-layer boundary even though
 `document.fullscreenElement` is retargeted to its host.
 The shadow-aware observer reports an empty

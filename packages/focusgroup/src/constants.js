@@ -33,11 +33,6 @@ export const BehaviorToken = {
   NONE: "none",
 };
 
-/** @enum {string} */
-export const ModifierToken = {
-  ITEMCONTROLS: "itemcontrols",
-  NOITEMCONTROLS: "noitemcontrols",
-};
 export const BEHAVIOR_TOKENS = [
   BehaviorToken.TOOLBAR,
   BehaviorToken.TABLIST,

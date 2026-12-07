@@ -12,6 +12,94 @@ const items = `
     <button focusgroup="none" data-testid="action-two">Action two</button>
   </div>`;
 
+for (const behavior of ["feed", "grid manual"]) {
+  for (const assigned of [false, true]) {
+    test(`${behavior}: ${assigned ? "slotted" : "shadow-internal"} popover transitions and removal @shadow`, async ({
+      page,
+    }, { project }) => {
+      const popover = `<section focusgroup="none" popover="manual" style="display:block!important;position:static!important" data-testid="popover">
+        <button data-testid="control">Control</button>
+      </section>`;
+      const owner = `<div focusgroup="${behavior}" data-testid="owner">
+        <div focusgrouprow>
+          <div tabindex="0" data-testid="active">Active</div>
+          <div tabindex="0">Inactive
+            ${assigned ? "<slot></slot>" : `<div><template shadowrootmode="open">${popover}</template></div>`}
+          </div>
+        </div>
+      </div>`;
+      await setupPage(
+        page,
+        project,
+        assigned
+          ? `<div><template shadowrootmode="open">${owner}</template>${popover}</div>`
+          : owner,
+      );
+      const popup = page.getByTestId("popover");
+      const control = page.getByTestId("control");
+      await page.getByTestId("active").focus();
+      await expect(control).toHaveAttribute("tabindex", "-1");
+      await popup.evaluate((element) => element.showPopover());
+      await expect(control).not.toHaveAttribute("tabindex");
+      await popup.evaluate((element) => element.hidePopover());
+      await expect(control).toHaveAttribute("tabindex", "-1");
+      expect(
+        await popup.evaluate(async (element) => {
+          const owner = [...globalThis.__FOCUSGROUP_POLYFILL__.m.keys()].find(
+            (element) => element.dataset.testid === "owner",
+          );
+          const group = globalThis.__FOCUSGROUP_POLYFILL__.m.get(owner);
+          element.remove();
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const update = group.update.bind(group);
+          let updates = 0;
+          group.update = (...args) => {
+            updates++;
+            return update(...args);
+          };
+          element.dispatchEvent(new Event("toggle"));
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return {
+            updates,
+            tabindex: element.querySelector("button").getAttribute("tabindex"),
+          };
+        }),
+      ).toEqual({ updates: 0, tabindex: null });
+    });
+  }
+}
+
+test("shadow-internal dialog transitions reconcile feed controls @shadow", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `<div focusgroup="feed">
+      <article tabindex="0" data-testid="active">Active</article>
+      <article tabindex="0">
+        <div><template shadowrootmode="open">
+          <dialog data-testid="dialog"><button focusgroup="none" data-testid="control">Control</button></dialog>
+        </template></div>
+      </article>
+    </div>`,
+  );
+  const active = page.getByTestId("active");
+  const dialog = page.getByTestId("dialog");
+  const control = page.getByTestId("control");
+  await active.focus();
+  await dialog.evaluate((element) => element.show());
+  await active.focus();
+  await expect(control).toHaveAttribute("tabindex", "-1");
+  await dialog.evaluate((element) => {
+    element.close();
+    element.showModal();
+  });
+  await expect(control).not.toHaveAttribute("tabindex");
+  await dialog.evaluate((element) => element.close());
+  await expect(control).not.toHaveAttribute("tabindex");
+});
+
 test("fullscreen content in a shadow root remains outside its feed owner @shadow", async ({
   page,
 }, { project }) => {

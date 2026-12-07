@@ -543,6 +543,8 @@ export class GridItemCollection {
           "style",
           "slot",
           "name",
+          "open",
+          "popover",
           "rowspan",
           "colspan",
           "tabindex",

@@ -125,11 +125,12 @@ export class TreeWalkerItemCollection {
           "inert",
           "slot",
           "name",
+          "open",
           "tabindex",
           "type",
           // Rendering changes can alter which item controls are eligible.
           // Only observe these hot attributes when that filter is active.
-          ...(this.#itemcontrols ? ["class", "style"] : []),
+          ...(this.#itemcontrols ? ["class", "style", "popover"] : []),
         ],
         attributeOldValue: true,
         childList: true,
