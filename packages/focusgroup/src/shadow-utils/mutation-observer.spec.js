@@ -330,3 +330,119 @@ test("should not fire callbacks for a removed shadow host", async ({
 
   expect(result).toBe(0);
 });
+
+test("should stop observing shadow roots when an ancestor container is removed", async ({
+  page,
+}) => {
+  await page.setContent(`
+    <div id="root">
+      <div id="wrapper">
+        <div id="host">
+          <template shadowrootmode="open">
+            <div id="shadow-container"></div>
+          </template>
+        </div>
+      </div>
+    </div>
+  `);
+
+  const result = await page.evaluate(async () => {
+    const { createMutationObserver } = await import(
+      "/src/shadow-utils/mutation-observer.js"
+    );
+
+    let shadowCallbackCount = 0;
+    const observer = createMutationObserver((mutations) => {
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (
+            node.nodeType === Node.ELEMENT_NODE &&
+            node.id === "after-ancestor-removal"
+          ) {
+            shadowCallbackCount++;
+          }
+        }
+      }
+    });
+
+    const root = document.getElementById("root");
+    observer.observe(root, { childList: true, subtree: true });
+
+    const wrapper = document.getElementById("wrapper");
+    const shadowContainer = document
+      .getElementById("host")
+      .shadowRoot.getElementById("shadow-container");
+    wrapper.remove();
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    const child = document.createElement("span");
+    child.id = "after-ancestor-removal";
+    shadowContainer.appendChild(child);
+
+    await new Promise((r) => setTimeout(r, 100));
+    observer.disconnect();
+    return shadowCallbackCount;
+  });
+
+  expect(result).toBe(0);
+});
+
+test("should stop observing nested shadow roots when outer host is removed", async ({
+  page,
+}) => {
+  await page.setContent(`
+    <div id="root">
+      <div id="outer-host">
+        <template shadowrootmode="open">
+          <div id="inner-host">
+            <template shadowrootmode="open">
+              <div id="deep-container"></div>
+            </template>
+          </div>
+        </template>
+      </div>
+    </div>
+  `);
+
+  const result = await page.evaluate(async () => {
+    const { createMutationObserver } = await import(
+      "/src/shadow-utils/mutation-observer.js"
+    );
+
+    let shadowCallbackCount = 0;
+    const observer = createMutationObserver((mutations) => {
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (
+            node.nodeType === Node.ELEMENT_NODE &&
+            node.id === "after-nested-removal"
+          ) {
+            shadowCallbackCount++;
+          }
+        }
+      }
+    });
+
+    const root = document.getElementById("root");
+    observer.observe(root, { childList: true, subtree: true });
+
+    const outerHost = document.getElementById("outer-host");
+    const deepContainer = outerHost.shadowRoot
+      .getElementById("inner-host")
+      .shadowRoot.getElementById("deep-container");
+    outerHost.remove();
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    const child = document.createElement("span");
+    child.id = "after-nested-removal";
+    deepContainer.appendChild(child);
+
+    await new Promise((r) => setTimeout(r, 100));
+    observer.disconnect();
+    return shadowCallbackCount;
+  });
+
+  expect(result).toBe(0);
+});

@@ -141,39 +141,34 @@ class ShadowMutationObserver {
 
     if (target === doc) {
       target = doc.body;
+    } else if (
+      target.nodeType !== Node.ELEMENT_NODE &&
+      target.nodeType !== Node.DOCUMENT_FRAGMENT_NODE
+    ) {
+      return;
     } else {
       const shadowRoot = target.shadowRoot;
 
       if (shadowRoot) {
         if (remove) {
-          const subObserver = this.#subObservers.get(shadowRoot);
-
-          if (subObserver) {
-            subObserver.disconnect();
-            this.#subObservers.delete(shadowRoot);
-          }
+          this.#removeSubObserver(shadowRoot);
+          this.#walkShadows(shadowRoot, true);
         } else {
           this.#addSubObserver(shadowRoot);
         }
-
-        return;
       }
     }
 
     const walker = doc.createTreeWalker(target, NodeFilter.SHOW_ELEMENT, {
       acceptNode: (node) => {
         if (node.nodeType === Node.ELEMENT_NODE) {
-          if (remove) {
-            const subObserver = this.#subObservers.get(node);
+          const shadowRoot = node.shadowRoot;
 
-            if (subObserver) {
-              subObserver.disconnect();
-              this.#subObservers.delete(node);
-            }
-          } else {
-            const shadowRoot = node.shadowRoot;
-
-            if (shadowRoot) {
+          if (shadowRoot) {
+            if (remove) {
+              this.#removeSubObserver(shadowRoot);
+              this.#walkShadows(shadowRoot, true);
+            } else {
               this.#addSubObserver(shadowRoot);
             }
           }
