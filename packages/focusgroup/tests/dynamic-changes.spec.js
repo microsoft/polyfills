@@ -1391,3 +1391,63 @@ test.describe("visibility", () => {
     await expect(page.getByTestId("item2")).toBeFocused();
   });
 });
+
+test("decorating a large group avoids O(N) style recalculations", async ({
+  page,
+  browserName,
+}, { project }) => {
+  test.skip(
+    browserName !== "chromium" || project.name === "Google Chrome Canary",
+    "Uses Chromium CDP Performance metrics to verify polyfill decoration batching",
+  );
+
+  const buttons = Array.from(
+    { length: 100 },
+    (_, i) => `<button>item ${i}</button>`,
+  ).join("");
+
+  await page.goto("/test.html");
+  await page.setContent(`
+    <style>
+      [tabindex="0"] { outline: 2px solid blue; }
+      [role="tab"] { padding: 4px; }
+    </style>
+    <div id="group" focusgroup="tablist">${buttons}</div>
+  `);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const getRecalcs = async () => {
+    const { metrics } = await cdp.send("Performance.getMetrics");
+    return metrics.find((m) => m.name === "RecalcStyleCount")?.value ?? 0;
+  };
+
+  // Force initial layout/style so we measure only decoration + update
+  await page.evaluate(() => document.body.offsetHeight);
+  const before = await getRecalcs();
+
+  await page.evaluate(async () => {
+    const { FocusGroup } = await import("/src/focusgroup.js");
+    const { TreeWalkerItemCollection } = await import(
+      "/src/tree-walker-item-collection.js"
+    );
+    const { inferRole, parseDefinition } = await import("/src/utils.js");
+    const owner = document.getElementById("group");
+    const definition = parseDefinition(owner);
+    const items = new TreeWalkerItemCollection(owner);
+    const fg = new FocusGroup(owner, items, {
+      definition,
+      decorateOwner: (el, behavior) => inferRole(el, behavior, "owner"),
+      decorateItem: (el, behavior) => inferRole(el, behavior, "child"),
+    });
+    fg.update();
+    fg.disconnect();
+  });
+
+  const after = await getRecalcs();
+  await cdp.detach();
+
+  // Without batching, initial decorate + update (undecorate + decorate) triggers
+  // ~300 style recalcs (3 per item). Batched reads keep it to a small constant.
+  expect(after - before).toBeLessThan(15);
+});

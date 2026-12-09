@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Batch item reads before DOM attribute writes in FocusGroup decoration and undecoration to avoid interleaved style recalculations",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "8616962+mattcosta7@users.noreply.github.com",
+  "dependentChangeType": "none"
+}
