@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Disconnect and clean up ShadowMutationObserver sub-observers for descendant and nested shadow roots when subtrees are removed",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "8616962+mattcosta7@users.noreply.github.com",
+  "dependentChangeType": "none"
+}
