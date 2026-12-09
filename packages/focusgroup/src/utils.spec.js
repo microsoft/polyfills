@@ -690,6 +690,51 @@ test.describe("getNavigationDirection()", () => {
     expect(await evaluate(page, { eventInit: { key: "Tab" } })).toBeNull();
   });
 
+  test("does not call getComputedStyle for non-navigation, modified, or Home/End keys", async ({
+    page,
+  }) => {
+    const calls = await page.evaluate(async () => {
+      const { getNavigationDirection, getGridNavigationDirection } =
+        await import("/src/utils.js");
+      const owner = document.createElement("div");
+      const btn = document.createElement("button");
+      owner.append(btn);
+      document.body.append(owner);
+
+      const orig = window.getComputedStyle;
+      let count = 0;
+      window.getComputedStyle = (...args) => {
+        count++;
+        return orig.apply(window, args);
+      };
+
+      try {
+        for (const init of [
+          { key: "a" },
+          { key: "Enter" },
+          { key: "Escape" },
+          { key: "Tab" },
+          { key: "Home" },
+          { key: "End" },
+          { key: "Home", ctrlKey: true },
+          { key: "ArrowRight", shiftKey: true },
+          { key: "ArrowRight", ctrlKey: true },
+          { key: "ArrowRight", altKey: true },
+          { key: "ArrowRight", metaKey: true },
+        ]) {
+          const evt = new KeyboardEvent("keydown", init);
+          getNavigationDirection(evt, owner);
+          getGridNavigationDirection(evt, owner);
+        }
+        return count;
+      } finally {
+        window.getComputedStyle = orig;
+      }
+    });
+
+    expect(calls).toBe(0);
+  });
+
   // Home / End
 
   test("should return start when Home is pressed", async ({ page }) => {

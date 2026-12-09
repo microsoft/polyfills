@@ -142,17 +142,16 @@ export function parseDefinition(owner) {
  * )} GridNavigationDirection
  */
 
+const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+
 /**
- * Collects keyboard modifier and writing-direction state shared by linear and
- * grid navigation.
- * @param {KeyboardEvent} event
+ * Reads writing mode and text direction from computed style. Only call after
+ * verifying the key and modifiers actually require directional resolution.
  * @param {HTMLElement} owner
  */
-function getKeyboardNavigationContext(event, owner) {
+function getWritingDirection(owner) {
   const { writingMode, direction } = window.getComputedStyle(owner);
   return {
-    commandModified: event.ctrlKey || event.metaKey,
-    optionModified: event.shiftKey || event.altKey,
     writingMode,
     vertical: !writingMode.startsWith("horizontal-"),
     rtl: direction === "rtl",
@@ -227,8 +226,8 @@ function isAxisReversed(group, writingMode, vertical, rtl) {
  * @returns {GridNavigationDirection|null}
  */
 export function getGridNavigationDirection(event, owner) {
-  const { commandModified, optionModified, writingMode, vertical, rtl } =
-    getKeyboardNavigationContext(event, owner);
+  const commandModified = event.ctrlKey || event.metaKey;
+  const optionModified = event.shiftKey || event.altKey;
   if (commandModified && !optionModified && !(event.ctrlKey && event.metaKey)) {
     return event.key === "Home"
       ? "grid-start"
@@ -245,6 +244,10 @@ export function getGridNavigationDirection(event, owner) {
   if (event.key === "End") {
     return "row-end";
   }
+  if (!ARROW_KEYS.has(event.key)) {
+    return null;
+  }
+  const { writingMode, vertical, rtl } = getWritingDirection(owner);
   const action = getArrowKeyAxis(event.key, vertical);
   if (!action) {
     return null;
@@ -331,10 +334,7 @@ export function getNavigationDirection(event, owner, axis) {
       : null;
   }
 
-  const { commandModified, optionModified, writingMode, vertical, rtl } =
-    getKeyboardNavigationContext(event, owner);
-
-  if (optionModified || commandModified) {
+  if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
     return null;
   }
 
@@ -344,6 +344,11 @@ export function getNavigationDirection(event, owner, axis) {
   if (event.key === "End") {
     return "end";
   }
+  if (!ARROW_KEYS.has(event.key)) {
+    return null;
+  }
+
+  const { writingMode, vertical, rtl } = getWritingDirection(owner);
 
   const action = getArrowKeyAxis(event.key, vertical);
   if (!action || (axis && action.axis !== axis)) {
