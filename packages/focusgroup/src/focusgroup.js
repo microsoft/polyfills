@@ -279,10 +279,7 @@ export class FocusGroup {
 
     this.#items.decorate?.();
 
-    // Materialize items before mutating attributes so lazy iterators that call
-    // checkVisibility() do not interleave style reads with DOM writes.
-    const items = [...this.#items.items()];
-    for (const { element, segmentBoundary } of items) {
+    for (const { element, segmentBoundary } of this.#items.items()) {
       // Set role
       this.#decorateItem?.(element, this.#behavior);
 
@@ -320,12 +317,11 @@ export class FocusGroup {
   #undecorateItems() {
     this.#disableFocusabilityProxy();
 
-    // Materialize items before mutating attributes so lazy iterators that call
-    // checkVisibility() do not interleave style reads with DOM writes.
-    const items = [...this.#items.items()];
-    const undecorated = items.length > 0;
+    let undecorated = false;
 
-    for (const { element } of items) {
+    for (const { element } of this.#items.items()) {
+      undecorated = true;
+
       // Restore role
       this.#decorateItem?.(element, null);
 

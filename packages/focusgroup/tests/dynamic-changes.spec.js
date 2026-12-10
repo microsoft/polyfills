@@ -1409,6 +1409,7 @@ test("decorating a large group avoids O(N) style recalculations", async ({
   await page.goto("/test.html");
   await page.setContent(`
     <style>
+      [data-fg-item] { outline: 1px solid transparent; }
       [tabindex="0"] { outline: 2px solid blue; }
       [role="tab"] { padding: 4px; }
     </style>
@@ -1447,7 +1448,8 @@ test("decorating a large group avoids O(N) style recalculations", async ({
   const after = await getRecalcs();
   await cdp.detach();
 
-  // Without batching, initial decorate + update (undecorate + decorate) triggers
-  // ~300 style recalcs (3 per item). Batched reads keep it to a small constant.
+  // Without batching in TreeWalkerItemCollection#decorate(), initial decorate +
+  // update() triggers ~200 style recalcs (1 per item per decorate pass).
+  // Batched reads keep it to a small constant.
   expect(after - before).toBeLessThan(15);
 });

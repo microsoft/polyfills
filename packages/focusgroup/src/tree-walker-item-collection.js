@@ -169,7 +169,12 @@ export class TreeWalkerItemCollection {
     let segment = 0;
     /** @type {Element | null} */
     let skipSubtreeOf = null;
+    /** @type {Array<{ node: Element, segment: number, segmentStart: boolean }>} */
+    const discovered = [];
 
+    // Collect all matching items before mutating marker attributes so
+    // checkVisibility() reads in the walker filter are not interleaved with
+    // setAttribute() writes (which would force O(N) style recalculations).
     while (walker.nextNode()) {
       const node = walker.currentNode;
 
@@ -194,14 +199,22 @@ export class TreeWalkerItemCollection {
         }
       }
 
-      node.setAttribute(DatasetName.ITEM, this.id);
+      let segmentStart = false;
       if (pendingSegmentBoundary) {
         segment++;
-        node.setAttribute(DatasetName.SEGMENT, String(segment));
-        node.setAttribute(DatasetName.SEGMENT_START, "");
+        segmentStart = true;
         pendingSegmentBoundary = false;
-      } else if (segment > 0) {
-        node.setAttribute(DatasetName.SEGMENT, String(segment));
+      }
+      discovered.push({ node, segment, segmentStart });
+    }
+
+    for (const { node, segment: itemSegment, segmentStart } of discovered) {
+      node.setAttribute(DatasetName.ITEM, this.id);
+      if (segmentStart) {
+        node.setAttribute(DatasetName.SEGMENT, String(itemSegment));
+        node.setAttribute(DatasetName.SEGMENT_START, "");
+      } else if (itemSegment > 0) {
+        node.setAttribute(DatasetName.SEGMENT, String(itemSegment));
       }
     }
   }
