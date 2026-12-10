@@ -725,7 +725,11 @@ for (const behavior of ["feed", "grid manual"]) {
     await active.focus();
     await expect(control).toHaveAttribute("tabindex", "-1");
     await pressTab(page, project);
-    await expect(page.getByTestId("after")).toBeFocused();
+    // WebKit includes the open non-modal dialog itself in sequential focus,
+    // even when its only button is suppressed.
+    await expect(
+      project.name.startsWith("webkit") ? dialog : page.getByTestId("after"),
+    ).toBeFocused();
 
     await dialog.evaluate((element) => {
       element.close();
