@@ -2,7 +2,9 @@
 // Licensed under the MIT License.
 
 import { DatasetName } from "./constants.js";
+import { DOMItemControls } from "./dom-item-controls.js";
 import { ObservableItemCollection } from "./observable-item-collection.js";
+import { authoredTabindex } from "./observer-registry.js";
 import {
   createMutationObserver,
   createTreeWalker,
@@ -10,9 +12,11 @@ import {
   getParentElement,
 } from "./shadow-utils/index.js";
 import {
+  generateUniqueId,
   getGridNavigationDirection,
   hasGenericRole,
   hidesContent,
+  isCssInert,
   isKeyboardFocusable,
   isKeyConflictElement,
   parseDefinition,
@@ -52,10 +56,6 @@ function isInClosedDetails(element) {
 function flatParent(element) {
   return element.assignedSlot ?? getParentElement(element);
 }
-
-/** Whether CSS `interactivity: inert` is supported. */
-const supportsInteractivity =
-  typeof CSS !== "undefined" && CSS.supports?.("interactivity", "inert");
 
 /**
  * Whether `element` or any of its flat-tree ancestors is inert. An open
@@ -152,6 +152,9 @@ function participates(element, container, isSelfTarget = () => false) {
  * explicitly enrolled direct-child rows.
  */
 export class GridItemCollection {
+  id = generateUniqueId();
+  /** @type {DOMItemControls} */
+  controls;
   #owner;
   #manual;
   #entries = [];
@@ -169,6 +172,19 @@ export class GridItemCollection {
   #ownerInert = false;
   /** Cells kept as targets whose contents `content-visibility` suppresses. */
   #contentHidden = new Set();
+  /** @type {Set<Element>} */
+  #decoratedStructuralElements = new Set();
+  /** @type {AbortController|null} */
+  #fullscreenController = null;
+
+  /**
+   * Lookups by target element and by cell, rebuilt with the entries. Entries
+   * are row-major and rectangular, so coordinates index `#entries` directly.
+   * @type {Map<Element, number>}
+   */
+  #indexByElement = new Map();
+  /** @type {Map<Element, number>} */
+  #indexByCell = new Map();
 
   /**
    * Whether the last `#build()` (via the constructor or `decorate()`)
@@ -184,11 +200,14 @@ export class GridItemCollection {
   constructor(owner, manual) {
     this.#owner = owner;
     this.#manual = manual;
+    this.controls = new DOMItemControls(owner, this);
     this.#build();
   }
 
   #build() {
     this.#entries = [];
+    this.#indexByElement.clear();
+    this.#indexByCell.clear();
     this.#valid = false;
     this.#rowCount = 0;
     this.#colCount = 0;
@@ -204,7 +223,8 @@ export class GridItemCollection {
               : [],
         );
     // Non-participating structural rows and cells are resolved out before
-    // coordinates and rectangularity; `#validateFullScope` skips them too.
+    // coordinates and rectangularity (so hiding a column can narrow the grid);
+    // `#validateFullScope` skips them too.
     const excluded = new Set();
     this.#ownerInert = isInert(this.#owner);
     this.#contentHidden = new Set();
@@ -307,6 +327,8 @@ export class GridItemCollection {
           row: r,
           col: c,
           cell,
+          // A shadow-internal cell's parent is its row's shadow root.
+          rowElement: rows[r],
           nativelyTabbable: isKeyboardFocusable(
             candidates[0],
             this.#owner,
@@ -326,6 +348,21 @@ export class GridItemCollection {
       this.#rowCount = 0;
       this.#colCount = 0;
     }
+    this.#index();
+  }
+
+  #index() {
+    this.#indexByElement = new Map(
+      this.#entries.map((entry, i) => [entry.element, i]),
+    );
+    this.#indexByCell = new Map(
+      this.#entries.map((entry, i) => [entry.cell, i]),
+    );
+  }
+
+  /** @param {Element} element */
+  #entryFor(element) {
+    return this.#entries[this.#indexByElement.get(element) ?? -1];
   }
 
   /**
@@ -405,11 +442,7 @@ export class GridItemCollection {
    * @returns {boolean}
    */
   #isExcluded(node, excluded) {
-    if (
-      supportsInteractivity &&
-      getComputedStyle(node).interactivity === "inert"
-    ) {
-      // Inherited, so the node's own computed value is effective.
+    if (isCssInert(node)) {
       return true;
     }
     for (
@@ -470,24 +503,40 @@ export class GridItemCollection {
     return this.#entries.at(-1)?.element ?? null;
   }
   next(current) {
-    const i = this.#entries.findIndex((e) => e.element === current);
+    const i = this.#indexByElement.get(current) ?? -1;
     return this.#entries[i + 1]?.element ?? null;
   }
   previous(current) {
-    const i = this.#entries.findIndex((e) => e.element === current);
+    const i = this.#indexByElement.get(current) ?? -1;
     return this.#entries[i - 1]?.element ?? null;
   }
   contains(element) {
-    return (
-      this.#entries.some((e) => e.element === element) ||
-      this.#sources.has(element)
-    );
+    return this.#indexByElement.has(element) || this.#sources.has(element);
   }
   isItem(element) {
-    return this.#entries.some((e) => e.element === element);
+    return this.#indexByElement.has(element);
+  }
+  /** @param {Element} node */
+  itemForNode(node) {
+    if (!this.#valid) {
+      return null;
+    }
+    // Same flat-tree ancestry as `nodeContains(cell, node)`, but one map
+    // lookup per ancestor instead of a containment test per cell.
+    for (
+      let ancestor = node;
+      ancestor && ancestor !== this.#owner;
+      ancestor = getParentElement(ancestor)
+    ) {
+      const i = this.#indexByCell.get(ancestor);
+      if (i !== undefined) {
+        return this.#entries[i].element;
+      }
+    }
+    return null;
   }
   #isNavigable(element) {
-    const entry = this.#entries.find((item) => item.element === element);
+    const entry = this.#entryFor(element);
     if (!entry) {
       return false;
     }
@@ -500,33 +549,39 @@ export class GridItemCollection {
     return true;
   }
   decorate() {
+    this.undecorate();
     this.#build();
     if (!this.#valid) {
       return;
     }
     for (const entry of this.#entries) {
-      entry.element.setAttribute(DatasetName.ITEM, "");
-      const row = entry.cell.parentElement;
+      entry.element.setAttribute(DatasetName.ITEM, this.id);
+      const row = entry.rowElement;
       if (this.#manual && hasGenericRole(row) && !row.hasAttribute("role")) {
         row.setAttribute("role", "row");
         row.setAttribute(DatasetName.INFERRED_ROLE, "");
+        this.#decoratedStructuralElements.add(row);
       }
       if (hasGenericRole(entry.cell) && !entry.cell.hasAttribute("role")) {
         entry.cell.setAttribute("role", "gridcell");
         entry.cell.setAttribute(DatasetName.INFERRED_ROLE, "");
+        this.#decoratedStructuralElements.add(entry.cell);
       }
     }
   }
   undecorate() {
     for (const entry of this.#entries) {
-      entry.element.removeAttribute(DatasetName.ITEM);
-      for (const el of [entry.cell, entry.cell.parentElement]) {
-        if (el?.hasAttribute(DatasetName.INFERRED_ROLE)) {
-          el.removeAttribute("role");
-          el.removeAttribute(DatasetName.INFERRED_ROLE);
-        }
+      if (entry.element.getAttribute(DatasetName.ITEM) === this.id) {
+        entry.element.removeAttribute(DatasetName.ITEM);
       }
     }
+    for (const element of this.#decoratedStructuralElements) {
+      if (element.getAttribute(DatasetName.INFERRED_ROLE) === "") {
+        element.removeAttribute("role");
+        element.removeAttribute(DatasetName.INFERRED_ROLE);
+      }
+    }
+    this.#decoratedStructuralElements.clear();
   }
   navigate(event, current, definition) {
     if (isKeyConflictElement(current)) {
@@ -543,9 +598,7 @@ export class GridItemCollection {
     }
     visited.add(current);
 
-    const source =
-      this.#entries.find((e) => e.element === current) ??
-      this.#sources.get(current);
+    const source = this.#entryFor(current) ?? this.#sources.get(current);
     if (!source) {
       return null;
     }
@@ -605,7 +658,12 @@ export class GridItemCollection {
         row += delta;
       }
     }
-    const target = this.#entries.find((e) => e.row === row && e.col === col);
+    const candidate =
+      row >= 0 && row < rowCount && col >= 0 && col < colCount
+        ? this.#entries[row * colCount + col]
+        : undefined;
+    const target =
+      candidate?.row === row && candidate.col === col ? candidate : undefined;
     if (!target) {
       return null;
     }
@@ -615,17 +673,28 @@ export class GridItemCollection {
     return target.element;
   }
   observe(focusGroup) {
+    this.#fullscreenController = new AbortController();
+    this.#owner.ownerDocument.addEventListener(
+      "fullscreenchange",
+      () => focusGroup.update(),
+      { signal: this.#fullscreenController.signal },
+    );
     this.#observable.startObserving(
       this.#owner,
       (records) => {
-        const authorTabindexChanges = records
-          .filter(
-            (record) =>
-              record.type === "attributes" &&
-              record.attributeName === "tabindex" &&
-              this.#entries.some((entry) => entry.element === record.target),
-          )
-          .map((record) => record.target);
+        const authorTabindexChanges = new Map(
+          records
+            .filter(
+              (record) =>
+                record.type === "attributes" &&
+                record.attributeName === "tabindex" &&
+                this.#indexByElement.has(record.target),
+            )
+            .map((record) => [
+              /** @type {HTMLElement} */ (record.target),
+              authoredTabindex(record),
+            ]),
+        );
         const definition = records.some(
           (record) =>
             record.type === "attributes" &&
@@ -638,6 +707,7 @@ export class GridItemCollection {
       },
       {
         attributes: true,
+        attributeOldValue: true,
         childList: true,
         subtree: true,
         attributeFilter: [
@@ -650,6 +720,12 @@ export class GridItemCollection {
           "href",
           "hidden",
           "inert",
+          "class",
+          "style",
+          "slot",
+          "name",
+          "open",
+          "popover",
           "rowspan",
           "colspan",
           "tabindex",
@@ -660,6 +736,8 @@ export class GridItemCollection {
     );
   }
   disconnect() {
+    this.#fullscreenController?.abort();
+    this.#fullscreenController = null;
     this.#observable.stopObserving();
   }
   flush() {
