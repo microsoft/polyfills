@@ -1,6 +1,6 @@
 {
   "type": "minor",
-  "comment": "Add Focusgroup V2 grid pattern support",
+  "comment": "Add unstable Focusgroup V2 grid pattern support. It is opt-in through @microsoft/focusgroup-polyfill/unstable-v2, and the default entrypoint stays V1-only. It may change in a minor release without being treated as a breaking change.",
   "packageName": "@microsoft/focusgroup-polyfill",
   "email": "dmytrokirpa@microsoft.com",
   "dependentChangeType": "none"

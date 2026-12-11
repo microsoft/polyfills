@@ -3,48 +3,13 @@
 
 import { BehaviorToken, DatasetName } from "./constants.js";
 import { state } from "./global-state.js";
-import {
-  managedTabindex,
-  releaseControl,
-  setControlActive,
-  setItemTabindex,
-} from "./item-controls.js";
+import { managedTabindex, setItemTabindex } from "./managed-tabindex.js";
 import { batchWrites, writeTabindex } from "./observer-registry.js";
 import { nodeContains } from "./shadow-utils/index.js";
 import { getNavigationDirection, shouldDeferToNative } from "./utils.js";
 
 state.d ??= new WeakMap();
 const itemOwners = state.d;
-
-/**
- * Whether the latest Tab keydown in each document had Shift held. One shared
- * listener pair per document, rather than per FocusGroup instance.
- * @type {WeakMap<Document, {reverse: boolean}>}
- */
-const tabDirections = new WeakMap();
-
-/** @param {Document} doc */
-function trackTabDirection(doc) {
-  let direction = tabDirections.get(doc);
-  if (!direction) {
-    direction = { reverse: false };
-    tabDirections.set(doc, direction);
-    const reset = () => {
-      direction.reverse = false;
-    };
-    doc.addEventListener(
-      "keydown",
-      (event) => {
-        direction.reverse = event.key === "Tab" && event.shiftKey;
-      },
-      true,
-    );
-    doc.addEventListener("keyup", reset, true);
-    // A keyup can be delivered to another window (e.g. after Alt+Tab).
-    doc.defaultView?.addEventListener("blur", reset);
-  }
-  return direction;
-}
 
 /**
  * @import {
@@ -54,6 +19,62 @@ function trackTabDirection(doc) {
  * } from "./focusgroup-items.js"
  * @import {FocusGroupDefinition} from "./utils.js"
  */
+
+/**
+ * What a `FocusGroupController` can reach on its `FocusGroup`.
+ *
+ * @typedef {Object} FocusGroupHost
+ * @property {HTMLElement} owner
+ * @property {() => FocusGroupItemCollection} items - The current collection.
+ * @property {() => FocusGroupDefinition} definition - The current definition.
+ */
+
+/**
+ * Per-instance hooks that associate nested content with owned items.
+ *
+ * @typedef {Object} FocusGroupController
+ * @property {(target: HTMLElement) => (HTMLElement|null|undefined)} itemFor -
+ *   The owned item a focused non-item node belongs to.
+ * @property {(current: HTMLElement) => HTMLElement} sourceFor - The item that
+ *   holds the tab stop for a navigation from `current`.
+ * @property {() => (Iterable<HTMLElement>|null)} attach - (Re)discovers the
+ *   associated content after decoration; returns it, or `null` when there is
+ *   none to track.
+ * @property {() => void} detach - Releases all associated content.
+ * @property {(active: HTMLElement|null, previous: HTMLElement|null|undefined) => void} activate -
+ *   Applies a change of the active item; `previous` is `undefined` after
+ *   `attach()`.
+ * @property {(evt: FocusEvent, target: HTMLElement, item: HTMLElement|null) => boolean} redirect -
+ *   Whether it moved focus elsewhere instead of letting `target` keep it.
+ */
+
+/**
+ * Hooks a `FocusGroup` subclass registers with `extendFocusGroup()`.
+ *
+ * @typedef {Object} FocusGroupExtension
+ * @property {(definition?: FocusGroupDefinition) => boolean} deferToNative -
+ *   Whether a definition is left to the native implementation.
+ * @property {(previous: FocusGroupDefinition, next: FocusGroupDefinition) => boolean} modifiersChanged -
+ *   Whether a definition change other than the behavior can hand the owner
+ *   to the native implementation.
+ * @property {(previous: FocusGroupDefinition, next: FocusGroupDefinition) => boolean} topologyChanged -
+ *   Whether a definition change other than the behavior needs a new
+ *   collection from `options.createItems`.
+ * @property {(host: FocusGroupHost) => FocusGroupController} controller
+ */
+
+/** @type {WeakMap<Function, FocusGroupExtension>} */
+const extensions = new WeakMap();
+
+/**
+ * Registers the hooks instances of `type` (and its subclasses) use.
+ *
+ * @param {Function} type
+ * @param {FocusGroupExtension} extension
+ */
+export function extendFocusGroup(type, extension) {
+  extensions.set(type, extension);
+}
 
 export class FocusGroup {
   /**
@@ -73,11 +94,31 @@ export class FocusGroup {
   /** @type {Set<HTMLElement>} */
   #decoratedItems = new Set();
 
+  /** @type {FocusGroupExtension|undefined} */
+  #extension;
+
+  /** @type {FocusGroupController|undefined} */
+  #controller;
+
+  /**
+   * The content the controller associates with items.
+   * @type {HTMLElement[]}
+   */
+  #controls = [];
+
   /**
    * The focus group behavior.
    * @type {BehaviorToken | null}
    */
   #behavior = null;
+
+  /**
+   * Whether a given definition has no known behavior. Inert owners neither
+   * navigate nor move tab stops; an instance without a definition is not
+   * inert.
+   * @type {boolean}
+   */
+  #inert = false;
 
   /**
    * Whether the focus group remembers the previously focused element.
@@ -108,27 +149,11 @@ export class FocusGroup {
   #current = null;
 
   /**
-   * Sequentially eligible nested content and its owner-relative item.
-   * @type {Map<HTMLElement, HTMLElement>}
-   */
-  #itemControls = new Map();
-
-  /**
-   * Controls grouped by their item, so a focus move only touches the
-   * controls of the previously and newly active items.
-   * @type {Map<HTMLElement, HTMLElement[]>}
-   */
-  #controlsByItem = new Map();
-
-  /**
-   * The item whose controls were last activated; `undefined` when no
-   * activity has been applied since the controls were (re)discovered.
+   * The item last activated; `undefined` when no activity has been applied
+   * since the controller (re)attached.
    * @type {HTMLElement|null|undefined}
    */
   #appliedActiveItem = undefined;
-
-  /** @type {{reverse: boolean}} */
-  #tabDirection = { reverse: false };
 
   /** @type {Map<ShadowRoot, AbortController>} */
   #focusRoots = new Map();
@@ -195,16 +220,41 @@ export class FocusGroup {
    * @param {FocusGroupOptions} [options]
    */
   constructor(owner, items, options = {}) {
-    if (!owner || shouldDeferToNative(options.definition)) {
+    let type = new.target;
+    while (type && !extensions.has(type)) {
+      type = Object.getPrototypeOf(type);
+    }
+    this.#extension = extensions.get(type);
+    if (
+      !owner ||
+      (this.#extension?.deferToNative ?? shouldDeferToNative)(
+        options.definition,
+      )
+    ) {
       return;
     }
 
     this.#owner = owner;
+    this.#controller = this.#extension?.controller({
+      owner,
+      items: () => this.#items,
+      definition: () => this.#definition,
+    });
     this.#items = items;
     this.#decorateOwner = options.decorateOwner;
     this.#decorateItem = options.decorateItem;
     this.#createItems = options.createItems;
     this.#onNativeTakeover = options.onNativeTakeover;
+
+    // An entrypoint taking this owner over from another instance hands over
+    // the item that instance remembered; validated when decorating.
+    state.k ??= new WeakMap();
+    const remembered = state.k;
+    if (remembered.has(owner)) {
+      this.#current = remembered.get(owner);
+      remembered.delete(owner);
+    }
+    remembered.set(this, () => this.#current);
 
     this.#updateDefinition(options.definition);
     batchWrites(() => this.#decorateItems());
@@ -225,7 +275,6 @@ export class FocusGroup {
       (evt) => batchWrites(() => this.#handleFocusout(evt)),
       opts,
     );
-    this.#tabDirection = trackTabDirection(this.#owner.ownerDocument);
     this.#items.observe?.(this);
   }
 
@@ -244,6 +293,7 @@ export class FocusGroup {
     }
     batchWrites(() => {
       this.#abort.abort();
+      state.k?.delete(this);
       this.#items?.disconnect?.();
       this.#undecorateItems();
       this.#decorateOwner?.(this.#owner, null);
@@ -299,9 +349,11 @@ export class FocusGroup {
 
       if (
         (behaviorChanged ||
-          info.definition.itemcontrols !== this.#definition.itemcontrols ||
-          info.definition.noitemcontrols !== this.#definition.noitemcontrols) &&
-        shouldDeferToNative(info.definition)
+          this.#extension?.modifiersChanged(
+            this.#definition,
+            info.definition,
+          )) &&
+        (this.#extension?.deferToNative ?? shouldDeferToNative)(info.definition)
       ) {
         // The behavior changed to one the browser now natively supports
         // (and that we don't force-polyfill). Tear down entirely instead of
@@ -317,12 +369,14 @@ export class FocusGroup {
         return;
       }
 
-      const topologyChanged =
-        (this.#behavior === "grid" &&
-          info.definition.behavior === "grid" &&
-          info.definition.manual !== this.#definition.manual) ||
-        info.definition.itemcontrols !== this.#definition.itemcontrols;
-      if ((behaviorChanged || topologyChanged) && this.#createItems) {
+      if (
+        (behaviorChanged ||
+          this.#extension?.topologyChanged(
+            this.#definition,
+            info.definition,
+          )) &&
+        this.#createItems
+      ) {
         this.#undecorateItems();
         this.#items.disconnect?.();
         this.#items = this.#createItems(info.definition);
@@ -334,9 +388,9 @@ export class FocusGroup {
       this.#updateDefinition(info.definition);
     }
 
-    // Keep item controls suppressed across the rebuild: releasing and
-    // re-suppressing every control would rewrite each one's tabindex twice.
-    // `#decorateItemControls()` releases only controls that are gone.
+    // Keep the controller attached across the rebuild: detaching and
+    // reattaching would rewrite each associated element's tabindex twice.
+    // `attach()` releases only what is gone.
     this.#undecorateItems(true);
     this.#decorateItems();
   }
@@ -345,6 +399,9 @@ export class FocusGroup {
   #updateDefinition(def) {
     this.#definition = def ?? {};
     this.#behavior = def?.behavior ?? null;
+    this.#inert =
+      def !== undefined &&
+      (!this.#behavior || this.#behavior === BehaviorToken.NONE);
     this.#memory = def?.memory ?? true;
     if (!this.#memory) {
       this.#current = null;
@@ -400,7 +457,7 @@ export class FocusGroup {
       this.#enableFocusabilityProxy(startItem);
     }
 
-    this.#decorateItemControls();
+    this.#attachControls();
     this.#observeFocusRoots();
 
     this.#items.flush?.();
@@ -414,7 +471,9 @@ export class FocusGroup {
     this.#focusRoots.clear();
     this.#disableFocusabilityProxy();
     if (!keepControls) {
-      this.#undecorateItemControls();
+      this.#controller?.detach();
+      this.#controls = [];
+      this.#appliedActiveItem = undefined;
     }
 
     let undecorated = false;
@@ -450,63 +509,22 @@ export class FocusGroup {
     }
   }
 
-  #decorateItemControls() {
-    if (!this.#definition.itemcontrols || !this.#items.controls) {
-      this.#undecorateItemControls();
-      return;
-    }
-
-    const previous = this.#itemControls;
-    this.#itemControls = new Map();
-    this.#controlsByItem = new Map();
-    for (const { element, item } of this.#items.controls.items()) {
-      this.#itemControls.set(element, item);
-      let controls = this.#controlsByItem.get(item);
-      if (!controls) {
-        controls = [];
-        this.#controlsByItem.set(item, controls);
-      }
-      controls.push(element);
-    }
-    for (const element of previous.keys()) {
-      if (!this.#itemControls.has(element)) {
-        releaseControl(element, this);
-      }
-    }
-
-    // Items and their controls may have changed: reapply every control.
+  #attachControls() {
+    const controls = this.#controller?.attach();
+    this.#controls = controls ? [...controls] : [];
+    // Items and their associated content may have changed: reapply all.
     this.#appliedActiveItem = undefined;
-    this.#applyItemControls(this.#activeItem());
-  }
-
-  #undecorateItemControls() {
-    for (const element of this.#itemControls.keys()) {
-      releaseControl(element, this);
+    if (controls) {
+      this.#activate(this.#activeItem());
     }
-    this.#itemControls.clear();
-    this.#controlsByItem.clear();
-    this.#appliedActiveItem = undefined;
   }
 
   /** @param {HTMLElement|null} activeItem */
-  #applyItemControls(activeItem) {
+  #activate(activeItem) {
     if (activeItem === this.#appliedActiveItem) {
       return;
     }
-    if (this.#appliedActiveItem === undefined) {
-      for (const [element, item] of this.#itemControls) {
-        setControlActive(element, this, item === activeItem);
-      }
-    } else {
-      // Only the previously and newly active items' controls change.
-      for (const element of this.#controlsByItem.get(this.#appliedActiveItem) ??
-        []) {
-        setControlActive(element, this, false);
-      }
-      for (const element of this.#controlsByItem.get(activeItem) ?? []) {
-        setControlActive(element, this, true);
-      }
-    }
+    this.#controller?.activate(activeItem, this.#appliedActiveItem);
     this.#appliedActiveItem = activeItem;
     this.#items.flush?.();
   }
@@ -520,10 +538,7 @@ export class FocusGroup {
       return null;
     }
     return (
-      this.#associatedItem(target) ??
-      (this.#behavior === BehaviorToken.GRID && this.#items.contains(target)
-        ? this.#items.itemForNode?.(target)
-        : null) ??
+      this.#controller?.itemFor(target) ??
       ((this.#items.isItem?.(target) ?? this.#items.contains(target))
         ? target
         : null)
@@ -532,10 +547,7 @@ export class FocusGroup {
 
   #observeFocusRoots() {
     const ownerRoot = this.#owner.getRootNode();
-    for (const element of [
-      ...this.#decoratedItems,
-      ...this.#itemControls.keys(),
-    ]) {
+    for (const element of [...this.#decoratedItems, ...this.#controls]) {
       for (
         let node = element;
         node;
@@ -572,15 +584,11 @@ export class FocusGroup {
     }
   }
 
-  /** @param {HTMLElement} element */
-  #associatedItem(element) {
-    return this.#definition.itemcontrols
-      ? (this.#items.controls?.itemForNode(element) ?? null)
-      : null;
-  }
-
   /** @param {KeyboardEvent} evt */
   #handleKeydown(evt) {
+    if (this.#inert) {
+      return;
+    }
     const current = evt.composedPath()[0];
 
     if (evt.defaultPrevented || current === this.#owner) {
@@ -625,12 +633,9 @@ export class FocusGroup {
       }
     }
 
-    // A grid source can be a non-item node inside a cell; its cell target
-    // holds the tab stop and is the one to demote.
-    const source =
-      this.#behavior === BehaviorToken.GRID && !this.#items.isItem?.(current)
-        ? (this.#items.itemForNode?.(current) ?? current)
-        : current;
+    // The source can be a non-item node inside an item; the item holds the
+    // tab stop and is the one to demote.
+    const source = this.#controller?.sourceFor(current) ?? current;
     if (target && target !== current) {
       if (source === target) {
         setItemTabindex(target, "0");
@@ -646,13 +651,16 @@ export class FocusGroup {
         }
         this.#current = active;
       }
-      this.#applyItemControls(active);
+      this.#activate(active);
       evt.preventDefault();
     }
   }
 
   /** @param {FocusEvent} evt */
   #handleFocusin(evt) {
+    if (this.#inert) {
+      return;
+    }
     if (this.#handledFocusEvents.has(evt)) {
       return;
     }
@@ -675,24 +683,13 @@ export class FocusGroup {
       return;
     }
 
-    const associatedItem =
-      this.#associatedItem(target) ??
-      (this.#behavior === BehaviorToken.GRID && this.#items.contains(target)
-        ? this.#items.itemForNode?.(target)
-        : null);
+    const associatedItem = this.#controller?.itemFor(target) ?? null;
     if (!associatedItem && !this.#items.contains(target)) {
-      this.#applyItemControls(null);
+      this.#activate(null);
       return;
     }
 
-    if (
-      associatedItem &&
-      associatedItem !== target &&
-      this.#tabDirection.reverse &&
-      evt.relatedTarget &&
-      !nodeContains(this.#owner, evt.relatedTarget)
-    ) {
-      associatedItem.focus();
+    if (this.#controller?.redirect(evt, target, associatedItem)) {
       return;
     }
 
@@ -706,11 +703,11 @@ export class FocusGroup {
     this.#current = associatedItem ?? target;
 
     if (prev === this.#current) {
-      this.#applyItemControls(this.#activeItem());
+      this.#activate(this.#activeItem());
       return;
     }
 
-    this.#applyItemControls(this.#current);
+    this.#activate(this.#current);
 
     if (associatedItem && associatedItem.tabIndex < 0) {
       const transferFrom = prev ?? this.#start;
@@ -727,6 +724,9 @@ export class FocusGroup {
 
   /** @param {FocusEvent} evt */
   #handleFocusout(evt) {
+    if (this.#inert) {
+      return;
+    }
     if (this.#handledFocusEvents.has(evt)) {
       return;
     }
@@ -737,7 +737,7 @@ export class FocusGroup {
     // When focus leaves the group, re-enable the owner as a Tab-entry proxy
     // so Tab can re-enter the group to reach the tab stop.
     if (focusLeavingGroup) {
-      this.#applyItemControls(null);
+      this.#activate(null);
       const tabStop = this.#memory ? this.#current || this.#start : this.#start;
       if (tabStop) {
         this.#enableFocusabilityProxy(tabStop);

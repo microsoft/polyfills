@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, setupPage } from "./utils.js";
+import { expect, setupPage, test } from "./utils.js";
 
 test("1000-article feed class/style toggles avoid full redecoration", async ({
   page,
@@ -100,7 +99,7 @@ test("1000-article feed with nested toolbars reconciles in linear time", async (
   );
   await page.getByTestId("item-500").focus();
   const results = await page.evaluate(async () => {
-    const { polyfill } = await import("/build/index.mjs");
+    const { polyfill } = await import("/build/unstable-v2.mjs");
     const article = (id) => `
       <article tabindex="0">
         Article ${id}

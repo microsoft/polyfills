@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, setupPage } from "./utils.js";
+import { expect, setupPage, test } from "./utils.js";
 
 test("batched control writes retain author reactions before a later control is updated", async ({
   page,

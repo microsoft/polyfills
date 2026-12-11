@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPage, test } from "./utils.js";
 
 test("feed navigation, roles, entry, and activity follow nested controls", async ({
   page,
@@ -333,8 +332,8 @@ test("feed is polyfilled despite native support unless native V2 is allowed", as
       {
         allowNative,
         specifier: project.name.endsWith("Shadowless")
-          ? "/build/index-shadowless.mjs"
-          : "/build/index.mjs",
+          ? "/build/unstable-v2-shadowless.mjs"
+          : "/build/unstable-v2.mjs",
       },
     );
     if (allowNative) {
@@ -651,8 +650,8 @@ test("V1 native behavior without native itemcontrols still installs the filter",
       await new Promise((resolve) => requestAnimationFrame(resolve));
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "-1");
   await page.getByTestId("one").focus();
@@ -683,8 +682,8 @@ test("noitemcontrols is polyfilled when native itemcontrols cannot be disabled",
   page,
 }, { project }) => {
   const specifier = project.name.endsWith("Shadowless")
-    ? "/build/index-shadowless.mjs"
-    : "/build/index.mjs";
+    ? "/build/unstable-v2-shadowless.mjs"
+    : "/build/unstable-v2.mjs";
   for (const { attr, supported, polyfilled } of [
     {
       attr: "feed noitemcontrols",
@@ -756,8 +755,8 @@ test("item controls work when the engine lacks :popover-open", async ({
       await new Promise((resolve) => requestAnimationFrame(resolve));
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   await page.getByTestId("one").focus();
   await expect(page.getByTestId("two-action")).toHaveAttribute(

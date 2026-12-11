@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Make Focusgroup V2 features (grid, feed, itemcontrols/noitemcontrols) opt-in under the unstable @microsoft/focusgroup-polyfill/unstable-v2 entrypoint (plus /minified, /unminified, /shadowless, /shadowless-minified, and /shadowless-unminified variants). Default entrypoints remain V1-only. Everything under unstable-v2 is unstable and may change or be removed in a minor release without being treated as a SemVer breaking change.",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "dmytrokirpa@microsoft.com",
+  "dependentChangeType": "none"
+}

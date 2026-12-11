@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPage, test } from "./utils.js";
 
 for (const behavior of ["feed", "grid manual"]) {
   for (const value of ["0", "-1", null]) {
@@ -106,8 +105,8 @@ test("native behavior selected before installation releases its reservation", as
       return reserved;
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   expect(reserved).toBe(true);
   await expect(page.getByTestId("one")).not.toHaveAttribute("data-fg-item");
@@ -223,8 +222,8 @@ test("disconnect() is safe on deferred and already disconnected instances", asyn
       return errors;
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   expect(errors).toEqual([]);
 });
@@ -238,7 +237,9 @@ test("an invalidated grid clears its lookup indexes", async ({ page }, {
     `<table id="grid"><tbody><tr><td><button id="first">A</button></td><td><button>B</button></td></tr></tbody></table>`,
   );
   const result = await page.evaluate(async () => {
-    const { GridItemCollection } = await import("/src/grid-item-collection.js");
+    const { GridItemCollection } = await import(
+      "/src/v2/grid-item-collection.js"
+    );
     const owner = document.getElementById("grid");
     const collection = new GridItemCollection(owner, false);
     const first = document.getElementById("first");
@@ -275,8 +276,8 @@ for (const detachBeforeInit of [false, true]) {
   }, { project }) => {
     await setupPage(page, project, `<main id="host"></main>`);
     const specifier = project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs";
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs";
     await page.evaluate(
       async ({ detachBeforeInit, specifier }) => {
         const frame = () =>
@@ -358,8 +359,8 @@ test("nested removed groups restore authored items before reinsertion", async ({
       return result;
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   expect(state).toEqual({ markers: 0, first: "0", second: null });
   await expect(page.getByTestId("two")).toHaveAttribute("data-fg-item");
@@ -436,8 +437,8 @@ for (const behavior of ["feed", "grid manual"]) {
         return result;
       },
       project.name.endsWith("Shadowless")
-        ? "/build/index-shadowless.mjs"
-        : "/build/index.mjs",
+        ? "/build/unstable-v2-shadowless.mjs"
+        : "/build/unstable-v2.mjs",
     );
     expect(detached).toEqual({
       owners: 0,
@@ -643,6 +644,82 @@ for (const behavior of ["feed", "grid manual"]) {
       }),
     ).toBe(0);
     await expect(control).not.toHaveAttribute("tabindex");
+  });
+
+  test(`${behavior}: popover toggles reconcile without re-binding toggle listeners`, async ({
+    page,
+  }, { project }) => {
+    await setupPage(
+      page,
+      project,
+      `<style>[popover] { display: block !important; position: static !important; }</style>
+      <div focusgroup="${behavior}" data-testid="owner">
+        <div focusgrouprow>
+          <div tabindex="0" data-testid="active">Active</div>
+          <div tabindex="0" data-testid="inactive">Inactive
+            <section popover="manual" focusgroup="none" data-testid="popover">
+              <button data-testid="control">Control</button>
+            </section>
+          </div>
+        </div>
+      </div>`,
+    );
+    await page.evaluate(() => {
+      globalThis.__toggleBindings = 0;
+      const add = EventTarget.prototype.addEventListener;
+      EventTarget.prototype.addEventListener = function (type, ...rest) {
+        if (type === "toggle") {
+          globalThis.__toggleBindings++;
+        }
+        return add.call(this, type, ...rest);
+      };
+    });
+    const bindings = () => page.evaluate(() => globalThis.__toggleBindings);
+    const popover = page.getByTestId("popover");
+    const control = page.getByTestId("control");
+    await page.getByTestId("active").focus();
+    await expect(control).toHaveAttribute("tabindex", "-1");
+    for (let i = 0; i < 2; i++) {
+      await popover.evaluate((element) => element.showPopover());
+      await expect(control).not.toHaveAttribute("tabindex");
+      await popover.evaluate((element) => element.hidePopover());
+      await expect(control).toHaveAttribute("tabindex", "-1");
+    }
+    // Toggling is rendering-only: the existing listeners stay bound.
+    expect(await bindings()).toBe(0);
+
+    // Structural changes still bind added popovers.
+    await page.getByTestId("inactive").evaluate((item) => {
+      item.insertAdjacentHTML(
+        "beforeend",
+        `<section popover="manual" focusgroup="none" data-testid="added">
+          <button data-testid="added-control">Added</button>
+        </section>`,
+      );
+    });
+    const added = page.getByTestId("added");
+    const addedControl = page.getByTestId("added-control");
+    await expect(addedControl).toHaveAttribute("tabindex", "-1");
+    expect(await bindings()).toBeGreaterThan(0);
+    await added.evaluate((element) => element.showPopover());
+    await expect(addedControl).not.toHaveAttribute("tabindex");
+    await added.evaluate((element) => element.hidePopover());
+    await expect(addedControl).toHaveAttribute("tabindex", "-1");
+
+    // Disconnecting still removes every popover's listener.
+    expect(
+      await page.getByTestId("owner").evaluate(async (owner) => {
+        const group = globalThis.__FOCUSGROUP_POLYFILL__.m.get(owner);
+        group.disconnect();
+        let updates = 0;
+        group.update = () => updates++;
+        for (const element of owner.querySelectorAll("[popover]")) {
+          element.showPopover();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return updates;
+      }),
+    ).toBe(0);
   });
 
   test(`${behavior}: dynamic popover boundaries release and suppress inactive controls`, async ({

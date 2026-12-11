@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 import { DatasetName } from "./constants.js";
-import { adoptControlWrites } from "./item-controls.js";
+import { adoptControlWrites } from "./managed-tabindex.js";
 import {
   authoredTabindex,
   registerObserver,
@@ -10,8 +10,23 @@ import {
   rememberTabindexValues,
   unregisterObserver,
 } from "./observer-registry.js";
-import { createTreeWalker } from "./shadow-utils/index.js";
-import { checkVisibility } from "./utils.js";
+
+/**
+ * Optionally refines which batches reach a collection's `onRecords`.
+ *
+ * @typedef {Object} RecordFilter
+ * @property {string[]} attributes - More attributes to observe.
+ * @property {(records: MutationRecord[]) => void} deliver - Passes a batch
+ *   on to `onRecords`, or drops it.
+ * @property {() => void} reset - Called before a refresh without records.
+ * @property {() => void} disconnect
+ */
+
+/**
+ * Creates a `RecordFilter`; `flush()` delivers the pending records.
+ *
+ * @typedef {(owner: HTMLElement, onRecords: (records: MutationRecord[]) => void, flush: () => void) => RecordFilter} RecordFilterFactory
+ */
 
 /**
  * Shared observer lifecycle for focusgroup item collections.
@@ -28,9 +43,6 @@ export class ObservableItemCollection {
     return this.#owner === owner;
   }
 
-  /** @type {Map<HTMLElement, boolean>|null} */
-  #rendering = null;
-
   /** @type {MutationRecord[]} */
   #pending = [];
 
@@ -40,78 +52,34 @@ export class ObservableItemCollection {
   /** @type {Set<{element: HTMLElement, oldValue: string|null}>} */
   #managedWrites = new Set();
 
-  /** @type {Set<Element>} */
-  #popovers = new Set();
-
-  /** @type {(() => void)|null} */
-  #onToggle = null;
+  /** @type {RecordFilter|null} */
+  #filter = null;
 
   /**
    * @param {HTMLElement} owner
    * @param {(records: MutationRecord[]) => void} onRecords
    * @param {MutationObserverInit} options
    * @param {(cb: MutationCallback) => MutationObserver} createObserver
+   * @param {RecordFilterFactory} [createFilter]
    */
-  startObserving(owner, onRecords, options, createObserver) {
+  startObserving(owner, onRecords, options, createObserver, createFilter) {
     this.#owner = owner;
-    if (options.attributeFilter?.includes("popover")) {
-      this.#onToggle = () => {
+    const filter =
+      createFilter?.(owner, onRecords, () => {
         this.capture();
         this.#deliver?.();
-        this.#rendering = null;
-        onRecords([]);
-      };
-    }
-    const captureRendering = () => {
-      const result = new Map();
-      const walker = createTreeWalker(
-        owner.ownerDocument,
-        owner,
-        NodeFilter.SHOW_ELEMENT,
-      );
-      do {
-        const element = /** @type {HTMLElement} */ (walker.currentNode);
-        result.set(element, checkVisibility(element, owner));
-      } while (walker.nextNode());
-      return result;
-    };
-    if (options.attributeFilter?.includes("style")) {
-      this.#rendering = captureRendering();
-    }
+      }) ?? null;
+    this.#filter = filter;
     this.#deliver = () => {
       const records = this.#pending;
       this.#pending = [];
       if (!records.length || !this.#observer) {
         return;
       }
-      const renderingOnly = records.every(
-        (record) =>
-          record.type === "attributes" &&
-          (record.attributeName === "class" ||
-            record.attributeName === "style"),
-      );
-      if (renderingOnly && this.#rendering) {
-        // Selectors can affect siblings and ancestors (including :has()), not
-        // just the mutated subtree. Check the entire previously captured scope.
-        const unchanged = [...this.#rendering].every(
-          ([element, visible]) => checkVisibility(element, owner) === visible,
-        );
-        if (unchanged) {
-          return;
-        }
-      }
-      this.#rendering = null;
-      if (
-        records.some(
-          (record) =>
-            record.type === "childList" || record.attributeName === "popover",
-        )
-      ) {
-        this.#observePopovers();
-      }
-      onRecords(records);
-      if (renderingOnly) {
-        this.#rendering = captureRendering();
+      if (filter) {
+        filter.deliver(records);
+      } else {
+        onRecords(records);
       }
     };
     this.#observer = createObserver((records) => {
@@ -119,60 +87,36 @@ export class ObservableItemCollection {
       if (!records.length) {
         this.capture();
         this.#deliver?.();
-        this.#rendering = null;
-        this.#observePopovers();
+        filter?.reset();
         onRecords(records);
         return;
       }
       this.#enqueue(records);
       this.#deliver?.();
     });
-    this.#observer.observe(owner, options);
-    this.#observePopovers();
-    registerObserver(owner, this);
-  }
-
-  #observePopovers() {
-    if (!this.#onToggle) {
-      return;
-    }
-    const next = new Set();
-    const walker = createTreeWalker(
-      this.#owner.ownerDocument,
-      this.#owner,
-      NodeFilter.SHOW_ELEMENT,
+    this.#observer.observe(
+      owner,
+      filter
+        ? {
+            ...options,
+            attributeFilter: [
+              ...(options.attributeFilter ?? []),
+              ...filter.attributes,
+            ],
+          }
+        : options,
     );
-    do {
-      const element = /** @type {Element} */ (walker.currentNode);
-      if (element.hasAttribute("popover")) {
-        next.add(element);
-        if (!this.#popovers.has(element)) {
-          // toggle is neither bubbling nor composed, so listen on the element,
-          // including shadow-internal and assigned popovers.
-          element.addEventListener("toggle", this.#onToggle);
-        }
-      }
-    } while (walker.nextNode());
-    for (const element of this.#popovers) {
-      if (!next.has(element)) {
-        element.removeEventListener("toggle", this.#onToggle);
-      }
-    }
-    this.#popovers = next;
+    registerObserver(owner, this);
   }
 
   stopObserving() {
     this.capture();
-    for (const element of this.#popovers) {
-      element.removeEventListener("toggle", this.#onToggle);
-    }
-    this.#popovers.clear();
-    this.#onToggle = null;
+    this.#filter?.disconnect();
+    this.#filter = null;
     unregisterObserver(this.#owner, this);
     this.#observer?.disconnect();
     this.#observer = null;
     this.#owner = null;
-    this.#rendering = null;
     this.#pending = [];
     this.#deliver = null;
     this.#managedWrites.clear();

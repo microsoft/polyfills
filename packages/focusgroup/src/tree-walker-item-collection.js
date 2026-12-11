@@ -2,7 +2,6 @@
 // Licensed under the MIT License.
 
 import { BehaviorToken, DatasetName } from "./constants.js";
-import { DOMItemControls } from "./dom-item-controls.js";
 import { ObservableItemCollection } from "./observable-item-collection.js";
 import { authoredTabindex } from "./observer-registry.js";
 import {
@@ -26,6 +25,8 @@ import {
  *   FocusGroupUpdateInfo,
  * } from "./focusgroup-items.js"
  * @import { FocusGroup } from "./focusgroup.js"
+ * @import { RecordFilterFactory } from "./observable-item-collection.js"
+ * @import { FocusGroupDefinition } from "./utils.js"
  */
 
 /**
@@ -45,9 +46,6 @@ export class TreeWalkerItemCollection {
    * @type {string}
    */
   id = generateUniqueId();
-
-  /** @type {DOMItemControls} */
-  controls;
 
   /** @type {Set<Element>} */
   #decorated = new Set();
@@ -80,13 +78,15 @@ export class TreeWalkerItemCollection {
 
   /**
    * @param {HTMLElement!} owner - The focus group owner element.
-   * @param {boolean} [itemcontrols=false] - Whether nested content within
-   *   an owned item should create a segment boundary.
+   * @param {(owner: HTMLElement) => FocusGroupDefinition} [parse] - Parses
+   *   the owner's definition when its `focusgroup` attribute changes.
+   * @param {RecordFilterFactory} [createFilter] - Optionally refines which
+   *   mutation batches reach `FocusGroup#update()`.
    */
-  constructor(owner, itemcontrols = false) {
+  constructor(owner, parse = parseDefinition, createFilter = undefined) {
     this.#owner = owner;
-    this.#itemcontrols = itemcontrols;
-    this.controls = new DOMItemControls(owner, this);
+    this.#parse = parse;
+    this.#createFilter = createFilter;
 
     this.#walker = createTreeWalker(
       document,
@@ -128,24 +128,14 @@ export class TreeWalkerItemCollection {
           "open",
           "tabindex",
           "type",
-          // Rendering changes can alter which item controls are eligible.
-          // Only observe these hot attributes when that filter is active.
-          ...(this.#itemcontrols ? ["class", "style", "popover"] : []),
         ],
         attributeOldValue: true,
         childList: true,
         subtree: true,
       },
       createMutationObserver,
+      this.#createFilter,
     );
-    if (this.#itemcontrols) {
-      this.#fullscreenController = new AbortController();
-      this.#owner.ownerDocument.addEventListener(
-        "fullscreenchange",
-        () => focusGroup.update(),
-        { signal: this.#fullscreenController.signal },
-      );
-    }
   }
 
   /**
@@ -153,8 +143,6 @@ export class TreeWalkerItemCollection {
    * registry. Called from `FocusGroup#disconnect()`; safe to call directly.
    */
   disconnect() {
-    this.#fullscreenController?.abort();
-    this.#fullscreenController = null;
     this.#observable.stopObserving();
     this.#owner = null;
     this.#walker = null;
@@ -170,11 +158,11 @@ export class TreeWalkerItemCollection {
 
   #observable = new ObservableItemCollection();
 
-  /** @type {boolean} */
-  #itemcontrols = false;
+  /** @type {(owner: HTMLElement) => FocusGroupDefinition} */
+  #parse;
 
-  /** @type {AbortController|null} */
-  #fullscreenController = null;
+  /** @type {RecordFilterFactory|undefined} */
+  #createFilter;
 
   /**
    * Discovers items in the owner subtree and writes the marker attributes
@@ -213,14 +201,7 @@ export class TreeWalkerItemCollection {
       skipSubtreeOf = null;
 
       if (this.#isNestedGroupOwner(node)) {
-        const containingItem = getClosestElement(
-          getParentElement(node),
-          `[${DatasetName.ITEM}="${this.id}"]`,
-        );
-        if (
-          isSegmentor(node, this.#owner) &&
-          (!this.#itemcontrols || !containingItem)
-        ) {
+        if (isSegmentor(node, this.#owner) && !this.absorbs(node)) {
           pendingSegmentBoundary = true;
         }
         const isOptedOut = node
@@ -381,14 +362,14 @@ export class TreeWalkerItemCollection {
     return element.getAttribute(DatasetName.ITEM) === this.id;
   }
 
-  /** @param {Element} node */
-  itemForNode(node) {
-    for (let el = node; el && el !== this.#owner; el = getParentElement(el)) {
-      if (this.isItem(el)) {
-        return /** @type {HTMLElement} */ (el);
-      }
-    }
-    return null;
+  /**
+   * Whether the nested owner `node` belongs to the item that contains it
+   * rather than starting a new segment. Subclasses can override this.
+   * @param {HTMLElement} _node
+   * @returns {boolean}
+   */
+  absorbs(_node) {
+    return false;
   }
 
   /**
@@ -507,7 +488,7 @@ export class TreeWalkerItemCollection {
     }
 
     return {
-      definition: definitionChanged ? parseDefinition(this.#owner) : undefined,
+      definition: definitionChanged ? this.#parse(this.#owner) : undefined,
       removedNodes,
       authorTabindexChanges,
     };

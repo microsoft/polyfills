@@ -15,12 +15,22 @@
 //      auto-disconnect on removal and (when `b` is true) auto-polyfill on add.
 //   r: MutationObserver — current disconnected-owner sweep, installed even
 //      when a legacy bundle owns `g`.
+//   s: Set<WeakRef<HTMLElement>> — owners `r` tore down while detached, to
+//      restore on reinsertion. Shared so an `r` that took over restores them.
 //   b: boolean — whether the global observer should also polyfill new nodes.
-//   c: Map<HTMLElement, *> — shared itemcontrols filter for nested owners.
+//   c: Map<HTMLElement, *> — retained authored `tabindex` of nested
+//      boundaries an enclosing owner filters.
 //   w: {depth, roots, unindexed} — write batching and observer-root index.
 //   d: WeakMap<Element, FocusGroup> — current behavioral decoration owner.
+//   k: WeakMap<object, *> — remembered items handed over when a higher level
+//      replaces an owner's FocusGroup: FocusGroup → getter of its current
+//      item, and owner → the item its next FocusGroup starts from.
+//   v: WeakMap<object, number> — the level of the entrypoint (1: stable,
+//      2: its superset) that installed `g` or `r`, created a FocusGroup in
+//      `m`, or reserved an owner in `m` (keyed by the owner until created).
+//      Legacy bundles' have none. A higher level takes over lower ones.
 /**
- * @type {{ o: Set<MutationObserver>, p?: Set<import("./observable-item-collection.js").ObservableItemCollection>, m?: Map<HTMLElement, *>, g?: MutationObserver, r?: MutationObserver, b: boolean, c?: Map<HTMLElement, *>, d?: WeakMap<Element, import("./focusgroup.js").FocusGroup>, w?: {depth: number, roots: WeakMap<Element, Set<import("./observable-item-collection.js").ObservableItemCollection>>, unindexed: import("./observable-item-collection.js").ObservableItemCollection[]} }}
+ * @type {{ o: Set<MutationObserver>, p?: Set<import("./observable-item-collection.js").ObservableItemCollection>, m?: Map<HTMLElement, *>, g?: MutationObserver, r?: MutationObserver, s?: Set<WeakRef<HTMLElement>>, b: boolean, c?: Map<HTMLElement, *>, d?: WeakMap<Element, import("./focusgroup.js").FocusGroup>, k?: WeakMap<object, *>, w?: {depth: number, roots: WeakMap<Element, Set<import("./observable-item-collection.js").ObservableItemCollection>>, unindexed: import("./observable-item-collection.js").ObservableItemCollection[]}, v?: WeakMap<object, number> }}
  * @global
  */
 globalThis.__FOCUSGROUP_POLYFILL__ ??= {

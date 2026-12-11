@@ -1,0 +1,1319 @@
+// Copyright (c) Microsoft Corporation.
+// Licensed under the MIT License.
+
+// Focusgroup V2 (`feed`, `grid`, `itemcontrols`, `noitemcontrols`) is opt-in
+// through `@microsoft/focusgroup-polyfill/unstable-v2`. The stable entrypoint
+// must leave V2 markup alone, and both entrypoints must share one page.
+
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  buildSpecifier,
+  expect,
+  pressTab,
+  routeTestBuild,
+  test,
+} from "./utils.js";
+
+const buildDir =
+  process.env.FOCUSGROUP_TEST_BUILD ??
+  fileURLToPath(new URL("../../../build/", import.meta.url));
+
+/**
+ * Loads `html`, stubs native focusgroup support, then calls `polyfill()` from
+ * each entrypoint in order.
+ *
+ * Without native support (`native: false`) unknown behaviors stay tracked as
+ * inert owners; with a native `focusGroup` they are handed to the browser.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {string} html
+ * @param {string[]} specifiers
+ * @param {{supports?: string[], allowNativeV2?: boolean, native?: boolean}} [options]
+ */
+async function polyfillWith(
+  page,
+  html,
+  specifiers,
+  { supports = [], allowNativeV2, native = true } = {},
+) {
+  await routeTestBuild(page);
+  await page.goto("about:blank");
+  await page.goto("/test.html");
+  await page.setContent(html);
+  await page.evaluate(
+    async ({ specifiers, supports, allowNativeV2, native }) => {
+      if (allowNativeV2 !== undefined) {
+        globalThis.__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__ = allowNativeV2;
+      }
+      if (native) {
+        Object.defineProperty(document.body, "focusGroup", {
+          configurable: true,
+          value: { supports: (token) => supports.includes(token) },
+        });
+      } else {
+        // `focusGroup` may be inherited from `HTMLElement.prototype` in
+        // browsers with native support; mask it with an own property.
+        Object.defineProperty(document.body, "focusGroup", {
+          configurable: true,
+          value: undefined,
+        });
+      }
+      for (const specifier of specifiers) {
+        const { polyfill } = await import(specifier);
+        polyfill();
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+    },
+    { specifiers, supports, allowNativeV2, native },
+  );
+}
+
+/** Resolves after the polyfill's rAF-scheduled initialization. */
+function frame(page) {
+  return page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(resolve)),
+  );
+}
+
+const V2_MARKUP = `
+  <table focusgroup="grid" data-testid="grid"><tbody>
+    <tr><td tabindex="0" data-testid="a1">A1</td><td tabindex="0" data-testid="a2">A2</td></tr>
+    <tr><td tabindex="0" data-testid="b1">B1</td><td tabindex="0" data-testid="b2">B2</td></tr>
+  </tbody></table>
+  <div focusgroup="feed" data-testid="feed">
+    <div tabindex="0" data-testid="one">One</div>
+    <div tabindex="0" data-testid="two">Two</div>
+  </div>
+  <div focusgroup="toolbar itemcontrols" data-testid="controls">
+    <div tabindex="0" data-testid="c1">C1
+      <button focusgroup="none" data-testid="c1-action">Action</button>
+    </div>
+    <div tabindex="0" data-testid="c2">C2
+      <button focusgroup="none" data-testid="c2-action">Action</button>
+    </div>
+  </div>
+  <div focusgroup="toolbar" data-testid="toolbar">
+    <button data-testid="t1">T1</button><button data-testid="t2">T2</button>
+  </div>
+  <button data-testid="after">After</button>`;
+
+/** `V2_MARKUP` with an untabbable descendant in the first grid cell. */
+const V2_MARKUP_WITH_SPAN = V2_MARKUP.replace(
+  ">A1<",
+  '>A1 <span tabindex="-1" data-testid="a1-span">!</span><',
+);
+
+/**
+ * Asserts that `grid` and `feed` received no polyfill decoration. Without
+ * native focusgroup support, which could navigate them itself, also asserts
+ * that their inert owners leave focus and `tabindex` alone.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {boolean} native
+ */
+async function expectV2Untouched(page, native) {
+  for (const id of ["grid", "feed"]) {
+    await expect(page.getByTestId(id)).not.toHaveAttribute("role");
+    await expect(page.getByTestId(id)).not.toHaveAttribute("data-fg-ir");
+  }
+  for (const id of ["a1", "a2", "b1", "b2", "one", "two"]) {
+    await expect(page.getByTestId(id)).not.toHaveAttribute("data-fg-item");
+    await expect(page.getByTestId(id)).not.toHaveAttribute("role");
+    await expect(page.getByTestId(id)).toHaveAttribute("tabindex", "0");
+  }
+  if (native) {
+    return;
+  }
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("a1")).toBeFocused();
+  // Focusing an untabbable descendant does not move the tab stop to it.
+  await page.getByTestId("a1-span").focus();
+  await expect(page.getByTestId("a1")).toHaveAttribute("tabindex", "0");
+  await expect(page.getByTestId("a1-span")).toHaveAttribute("tabindex", "-1");
+  await page.getByTestId("one").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("one")).toBeFocused();
+}
+
+/** Asserts that `grid`, `feed` and `itemcontrols` are polyfilled. */
+async function expectV2Polyfilled(page) {
+  await expect(page.getByTestId("a1")).toHaveAttribute("data-fg-item");
+  await expect(page.getByTestId("a2")).toHaveAttribute("tabindex", "-1");
+  await expect(page.getByTestId("feed")).toHaveComputedRole("feed");
+  await expect(page.getByTestId("one")).toHaveComputedRole("article");
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("a2")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b2")).toBeFocused();
+  await page.getByTestId("one").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("two")).toBeFocused();
+  await page.getByTestId("c1").focus();
+  await expect(page.getByTestId("c2-action")).toHaveAttribute("tabindex", "-1");
+}
+
+/**
+ * An owner with two items that each contain an opted-out control.
+ * @param {string} focusgroup
+ * @param {string} [tag] - The second item's tag name.
+ */
+function controlsMarkup(focusgroup, tag = "div") {
+  return `<section data-testid="host"><div focusgroup="${focusgroup}" data-testid="owner">
+    <div tabindex="0" data-testid="c1">C1
+      <button focusgroup="none" data-testid="c1-action">Action</button>
+    </div>
+    <${tag} tabindex="0" data-testid="c2">C2
+      <button focusgroup="none" data-testid="c2-action">Action</button>
+    </${tag}>
+  </div></section>`;
+}
+
+/**
+ * Which entrypoint's `FocusGroup` polyfills the element with `testId`:
+ * `"v2"`, `"v1"`, or `""` when it is not polyfilled.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {import('@playwright/test').FullProject} project
+ * @param {string} testId
+ */
+function groupKind(page, project, testId) {
+  return page.evaluate(
+    async ({ v1, v2, testId }) => {
+      const V1 = (await import(v1)).FocusGroup;
+      const V2 = (await import(v2)).FocusGroup;
+      const group = globalThis.__FOCUSGROUP_POLYFILL__.m?.get(
+        document.querySelector(`[data-testid="${testId}"]`),
+      );
+      return group instanceof V2 ? "v2" : group instanceof V1 ? "v1" : "";
+    },
+    {
+      v1: buildSpecifier(project),
+      v2: buildSpecifier(project, { unstableV2: true }),
+      testId,
+    },
+  );
+}
+
+/**
+ * Defines `globalThis.__collection(owner, extra)` in the page: a minimal
+ * model-backed collection over `owner`'s children.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+function defineModelCollection(page) {
+  return page.evaluate(() => {
+    globalThis.__collection = (owner, extra = {}) => {
+      const items = [...owner.children];
+      return {
+        items: () => items.map((element) => ({ element })),
+        first: () => items[0],
+        last: () => items.at(-1),
+        next: (item) => items[items.indexOf(item) + 1] ?? null,
+        previous: (item) => items[items.indexOf(item) - 1] ?? null,
+        contains: (element) => items.includes(element),
+        ...extra,
+      };
+    };
+  });
+}
+
+for (const minified of [false, true]) {
+  const suffix = minified ? " (minified)" : "";
+
+  for (const native of [true, false]) {
+    test(`stable entrypoint leaves grid and feed unpolyfilled${native ? "" : " without native focusgroup"}${suffix}`, async ({
+      page,
+    }, { project }) => {
+      await polyfillWith(
+        page,
+        V2_MARKUP_WITH_SPAN,
+        [buildSpecifier(project, { minified })],
+        { native },
+      );
+      // The stable entrypoint did run: its V1 toolbar is polyfilled.
+      await expect(page.getByTestId("t1")).toHaveAttribute("data-fg-item");
+      await expect(page.getByTestId("t2")).toHaveAttribute("tabindex", "-1");
+      await expectV2Untouched(page, native);
+    });
+  }
+
+  test(`stable entrypoint ignores itemcontrols modifiers${suffix}`, async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(page, V2_MARKUP, [
+      buildSpecifier(project, { minified }),
+    ]);
+    await expect(page.getByTestId("controls")).toHaveComputedRole("toolbar");
+    await expect(page.getByTestId("c2")).toHaveAttribute("data-fg-item");
+    await page.getByTestId("c1").focus();
+    // No item controls filtering: inactive items' controls keep their stop.
+    await expect(page.getByTestId("c2-action")).not.toHaveAttribute("tabindex");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("c2")).toBeFocused();
+    await page.getByTestId("c1").focus();
+    const visited = [];
+    for (let i = 0; i < 4; i++) {
+      await pressTab(page, project);
+      visited.push(
+        await page.evaluate(() => document.activeElement?.dataset.testid),
+      );
+    }
+    expect(visited).toContain("c1-action");
+    expect(visited).toContain("c2-action");
+  });
+
+  test(`stable entrypoint defers toolbar itemcontrols to native toolbar${suffix}`, async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(
+      page,
+      V2_MARKUP,
+      [buildSpecifier(project, { minified })],
+      { supports: ["toolbar"] },
+    );
+    for (const id of ["c1", "c2", "t1", "t2"]) {
+      await expect(page.getByTestId(id)).not.toHaveAttribute("data-fg-item");
+    }
+    expect(
+      await page.evaluate(
+        () => globalThis.__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__,
+      ),
+    ).toBeUndefined();
+  });
+
+  test(`unstable V2 entrypoint polyfills grid, feed and itemcontrols${suffix}`, async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(page, V2_MARKUP, [
+      buildSpecifier(project, { unstableV2: true, minified }),
+    ]);
+    await expect(page.getByTestId("t2")).toHaveAttribute("tabindex", "-1");
+    await expectV2Polyfilled(page);
+  });
+
+  for (const allowNativeV2 of [false, true]) {
+    test(`unstable V2 entrypoint ${allowNativeV2 ? "defers to" : "overrides"} native V2 support${allowNativeV2 ? " when allowed" : ""}${suffix}`, async ({
+      page,
+    }, { project }) => {
+      await polyfillWith(
+        page,
+        V2_MARKUP,
+        [buildSpecifier(project, { unstableV2: true, minified })],
+        {
+          supports: [
+            "toolbar",
+            "feed",
+            "grid",
+            "itemcontrols",
+            "noitemcontrols",
+          ],
+          allowNativeV2,
+        },
+      );
+      // V1 owners always defer to native support.
+      await expect(page.getByTestId("t1")).not.toHaveAttribute("data-fg-item");
+      for (const id of ["a1", "one", "c1"]) {
+        if (allowNativeV2) {
+          await expect(page.getByTestId(id)).not.toHaveAttribute(
+            "data-fg-item",
+          );
+        } else {
+          await expect(page.getByTestId(id)).toHaveAttribute("data-fg-item");
+        }
+      }
+    });
+  }
+}
+
+for (const native of [false, true]) {
+  for (const behavior of ["grid", "feed"]) {
+    test(`stable entrypoint tears down a toolbar that switches to ${behavior}${native ? " with native focusgroup" : ""}`, async ({
+      page,
+    }, { project }) => {
+      await polyfillWith(
+        page,
+        `<div focusgroup="toolbar" data-testid="owner">
+          <button data-testid="one">One</button><button data-testid="two">Two</button>
+        </div>`,
+        [buildSpecifier(project)],
+        { native },
+      );
+      const owner = page.getByTestId("owner");
+      await expect(owner).toHaveAttribute("role", "toolbar");
+      await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "-1");
+      await owner.evaluate(
+        (el, behavior) => el.setAttribute("focusgroup", behavior),
+        behavior,
+      );
+      await expect(owner).not.toHaveAttribute("role");
+      for (const id of ["one", "two"]) {
+        await expect(page.getByTestId(id)).not.toHaveAttribute("data-fg-item");
+        await expect(page.getByTestId(id)).not.toHaveAttribute("tabindex");
+      }
+      await page.getByTestId("one").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByTestId("one")).toBeFocused();
+      if (!native) {
+        // Without native support the owner stays tracked, like any other
+        // unknown behavior, and comes back when it is valid again.
+        await owner.evaluate((el) => el.setAttribute("focusgroup", "toolbar"));
+        await expect(owner).toHaveAttribute("role", "toolbar");
+        await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "-1");
+      }
+    });
+  }
+}
+
+test("stable model-backed collections flush pending records while navigating", async ({
+  page,
+}, { project }) => {
+  await polyfillWith(
+    page,
+    `<div data-testid="owner">
+      <button data-testid="one">One</button><button data-testid="two">Two</button>
+    </div>`,
+    [],
+    { native: false },
+  );
+  await defineModelCollection(page);
+  await page.evaluate(async (v1) => {
+    const { FocusGroup } = await import(v1);
+    const owner = document.querySelector('[data-testid="owner"]');
+    // Author records pending when the group writes must be taken by flush().
+    const observer = new MutationObserver(() => {});
+    observer.observe(owner, { attributes: true, subtree: true });
+    globalThis.__flushed = [];
+    new FocusGroup(
+      owner,
+      globalThis.__collection(owner, {
+        flush: () =>
+          globalThis.__flushed.push(
+            ...observer
+              .takeRecords()
+              .filter((record) => record.attributeName === "data-author")
+              .map((record) => record.target.dataset.testid),
+          ),
+      }),
+      { definition: { behavior: "toolbar" } },
+    );
+    // An author focus handler writes while the group moves focus, leaving a
+    // pending record when the group applies the transition.
+    owner.addEventListener(
+      "focus",
+      (event) => {
+        event.target.dataset.author = "focused";
+      },
+      { capture: true },
+    );
+  }, buildSpecifier(project));
+  await page.getByTestId("one").focus();
+  await page.evaluate(() => {
+    globalThis.__flushed = [];
+  });
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("two")).toBeFocused();
+  expect(await page.evaluate(() => globalThis.__flushed)).toEqual(["two"]);
+});
+
+for (const unstableV2 of [false, true]) {
+  test(`${unstableV2 ? "unstable V2" : "stable"} FocusGroup navigates without options`, async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(
+      page,
+      `<div data-testid="owner">
+        <button data-testid="one">One</button><button data-testid="two">Two</button>
+      </div>`,
+      [],
+      { native: false },
+    );
+    await defineModelCollection(page);
+    await page.evaluate(
+      async (specifier) => {
+        const { FocusGroup } = await import(specifier);
+        const owner = document.querySelector('[data-testid="owner"]');
+        new FocusGroup(owner, globalThis.__collection(owner));
+      },
+      buildSpecifier(project, { unstableV2 }),
+    );
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("two")).toBeFocused();
+  });
+}
+
+test("stable entrypoint keeps toolbar itemcontrols a plain toolbar after a change", async ({
+  page,
+}, { project }) => {
+  await polyfillWith(page, V2_MARKUP, [buildSpecifier(project)]);
+  await page
+    .getByTestId("toolbar")
+    .evaluate((el) => el.setAttribute("focusgroup", "toolbar itemcontrols"));
+  await page
+    .getByTestId("controls")
+    .evaluate((el) => el.setAttribute("focusgroup", "toolbar noitemcontrols"));
+  await frame(page);
+  await expect(page.getByTestId("t2")).toHaveAttribute("tabindex", "-1");
+  await page.getByTestId("t1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("t2")).toBeFocused();
+  await page
+    .getByTestId("controls")
+    .evaluate((el) => el.setAttribute("focusgroup", "toolbar itemcontrols"));
+  await frame(page);
+  await page.getByTestId("c1").focus();
+  await expect(page.getByTestId("c2-action")).not.toHaveAttribute("tabindex");
+});
+
+test("stable entrypoint keeps inert owners from moving focus or tab stops", async ({
+  page,
+}, { project }) => {
+  await polyfillWith(
+    page,
+    `<table focusgroup="toolbar" data-testid="owner"><tbody><tr>
+      <td tabindex="0" data-testid="one">One</td>
+      <td tabindex="0" data-testid="two">Two
+        <span tabindex="-1" data-testid="inner">Inner</span>
+      </td>
+    </tr></tbody></table>
+    <button data-testid="after">After</button>`,
+    [buildSpecifier(project)],
+    { native: false },
+  );
+  const owner = page.getByTestId("owner");
+  await page.getByTestId("one").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("two")).toBeFocused();
+  await page.getByTestId("after").focus();
+  // The stable entrypoint does not know `grid`: the owner becomes inert.
+  await owner.evaluate((el) => el.setAttribute("focusgroup", "grid"));
+  await expect(page.getByTestId("two")).not.toHaveAttribute("data-fg-item");
+  await page.evaluate(() => {
+    globalThis.__prevented = [];
+    document.addEventListener("keydown", (evt) =>
+      globalThis.__prevented.push(evt.defaultPrevented),
+    );
+  });
+  await page.getByTestId("one").focus();
+  await page.getByTestId("inner").focus();
+  for (const key of ["ArrowLeft", "Home", "End"]) {
+    await page.keyboard.press(key);
+    await expect(page.getByTestId("inner")).toBeFocused();
+  }
+  await page.getByTestId("after").focus();
+  for (const [id, tabindex] of [
+    ["one", "0"],
+    ["two", "0"],
+    ["inner", "-1"],
+  ]) {
+    await expect(page.getByTestId(id)).toHaveAttribute("tabindex", tabindex);
+  }
+  expect(await page.evaluate(() => globalThis.__prevented)).toEqual([
+    false,
+    false,
+    false,
+  ]);
+  // Focus moves while inert leave the remembered item alone.
+  await owner.evaluate((el) => el.setAttribute("focusgroup", "toolbar"));
+  await expect(page.getByTestId("one")).toHaveAttribute("tabindex", "-1");
+  await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "0");
+});
+
+test.describe("stable and unstable V2 entrypoints on one page", () => {
+  for (const native of [false, true]) {
+    test(`V2 polyfill() upgrades V1 owners that use V2 features${native ? " with native focusgroup" : ""}`, async ({
+      page,
+    }, { project }) => {
+      const v1 = buildSpecifier(project);
+      const v2 = buildSpecifier(project, { unstableV2: true });
+      await polyfillWith(page, V2_MARKUP, [v1], { native });
+      // Without native support, V1 tracks `grid` and `feed` as inert owners
+      // that V2 replaces; with it, V1 hands them to the browser.
+      const before = await page.evaluate(() => {
+        const state = globalThis.__FOCUSGROUP_POLYFILL__;
+        const toolbar = document.querySelector('[data-testid="toolbar"]');
+        globalThis.__toolbarGroup = state.m.get(toolbar);
+        const untracked = ["grid", "feed"].filter(
+          (id) => !state.m.has(document.querySelector(`[data-testid="${id}"]`)),
+        );
+        return state.m.size + untracked.length;
+      });
+      await page.evaluate(async (v2) => {
+        const { polyfill } = await import(v2);
+        polyfill();
+      }, v2);
+      await frame(page);
+      await expectV2Polyfilled(page);
+      expect(
+        await page.evaluate(
+          async ({ v1, v2 }) => {
+            const V1 = (await import(v1)).FocusGroup;
+            const V2 = (await import(v2)).FocusGroup;
+            const state = globalThis.__FOCUSGROUP_POLYFILL__;
+            const kind = (id) => {
+              const group = state.m.get(
+                document.querySelector(`[data-testid="${id}"]`),
+              );
+              return group instanceof V2
+                ? "v2"
+                : group instanceof V1
+                  ? "v1"
+                  : "";
+            };
+            const toolbar = document.querySelector('[data-testid="toolbar"]');
+            return {
+              owners: state.m.size,
+              grid: kind("grid"),
+              feed: kind("feed"),
+              controls: kind("controls"),
+              toolbar: kind("toolbar"),
+              toolbarKept: state.m.get(toolbar) === globalThis.__toolbarGroup,
+            };
+          },
+          { v1, v2 },
+        ),
+      ).toEqual({
+        owners: before,
+        grid: "v2",
+        feed: "v2",
+        controls: "v2",
+        toolbar: "v1",
+        toolbarKept: true,
+      });
+    });
+  }
+
+  test("V1 polyfill() leaves V2 owners alone", async ({ page }, {
+    project,
+  }) => {
+    const v1 = buildSpecifier(project);
+    const v2 = buildSpecifier(project, { unstableV2: true });
+    await polyfillWith(page, V2_MARKUP, [v2]);
+    await page.evaluate(async (v1) => {
+      const state = globalThis.__FOCUSGROUP_POLYFILL__;
+      globalThis.__groups = new Map(state.m);
+      const { polyfill } = await import(v1);
+      polyfill();
+    }, v1);
+    await frame(page);
+    expect(
+      await page.evaluate(() => {
+        const state = globalThis.__FOCUSGROUP_POLYFILL__;
+        return (
+          state.m.size === globalThis.__groups.size &&
+          [...globalThis.__groups].every(
+            ([owner, group]) => state.m.get(owner) === group,
+          )
+        );
+      }),
+    ).toBe(true);
+    await expectV2Polyfilled(page);
+  });
+
+  for (const order of ["v1-first", "v2-first"]) {
+    test(`${order}: polyfillBodyAndObserve() keeps V2 observing the body`, async ({
+      page,
+    }, { project }) => {
+      const v1 = buildSpecifier(project);
+      const v2 = buildSpecifier(project, { unstableV2: true });
+      await polyfillWith(
+        page,
+        `<div focusgroup="feed" data-testid="feed">
+          <div tabindex="0" data-testid="one">One</div>
+          <div tabindex="0" data-testid="two">Two</div>
+        </div>`,
+        [],
+        { native: false },
+      );
+      const levels = await page.evaluate(
+        async (specifiers) => {
+          for (const specifier of specifiers) {
+            (await import(specifier)).polyfillBodyAndObserve();
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+          }
+          const state = globalThis.__FOCUSGROUP_POLYFILL__;
+          return [state.v.get(state.g), state.v.get(state.r)];
+        },
+        order === "v1-first" ? [v1, v2] : [v2, v1],
+      );
+      // V2 takes over the V1 observers, and V1 never takes them back.
+      expect(levels).toEqual([2, 2]);
+      expect(await groupKind(page, project, "feed")).toBe("v2");
+      await page.getByTestId("one").focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByTestId("two")).toBeFocused();
+      await page.evaluate(() => {
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          `<div focusgroup="grid manual" data-testid="added">
+            <div focusgrouprow><button data-testid="x1">X1</button><button data-testid="x2">X2</button></div>
+          </div>`,
+        );
+      });
+      await expect(page.getByTestId("x1")).toHaveAttribute("data-fg-item");
+      await page.getByTestId("x1").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByTestId("x2")).toBeFocused();
+    });
+  }
+
+  test("V2 takes over a V1 body observer", async ({ page }, { project }) => {
+    await polyfillWith(
+      page,
+      `<section data-testid="host">
+        <div focusgroup="feed" data-testid="feed">
+          <div tabindex="0" data-testid="one">One</div>
+          <div tabindex="0" data-testid="two">Two</div>
+        </div>
+        <div focusgroup="toolbar" data-testid="toolbar">
+          <button data-testid="t1">T1</button><button data-testid="t2">T2</button>
+        </div>
+      </section>`,
+      [],
+      { native: false },
+    );
+    await page.evaluate(
+      async ({ v1, v2 }) => {
+        (await import(v1)).polyfillBodyAndObserve();
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        (await import(v2)).polyfill(
+          document.querySelector('[data-testid="feed"]'),
+        );
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      },
+      {
+        v1: buildSpecifier(project),
+        v2: buildSpecifier(project, { unstableV2: true }),
+      },
+    );
+    expect(await groupKind(page, project, "feed")).toBe("v2");
+    expect(await groupKind(page, project, "toolbar")).toBe("v1");
+
+    // Detached and reinserted owners are restored with V2 support.
+    await page.evaluate(async () => {
+      const host = document.querySelector('[data-testid="host"]');
+      const owners = [...host.children];
+      host.replaceChildren();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      host.append(...owners);
+    });
+    await frame(page);
+    expect(await groupKind(page, project, "feed")).toBe("v2");
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("two")).toBeFocused();
+    await page.getByTestId("t1").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("t2")).toBeFocused();
+
+    // Added V2 owners are polyfilled too.
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div focusgroup="feed" data-testid="other">
+          <div tabindex="0" data-testid="other-one">One</div>
+          <div tabindex="0" data-testid="other-two">Two</div>
+        </div>`,
+      );
+    });
+    await expect(page.getByTestId("other")).toHaveComputedRole("feed");
+    await page.getByTestId("other-one").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("other-two")).toBeFocused();
+  });
+
+  test("a V1 toolbar nested in a V2 feed shares item controls state", async ({
+    page,
+  }, { project }) => {
+    await routeTestBuild(page);
+    await page.goto("/test.html");
+    await page.setContent(
+      `<div focusgroup="feed" data-testid="feed">
+        <article tabindex="0" data-testid="one">One</article>
+        <article tabindex="0" data-testid="two">Two
+          <div focusgroup="toolbar" data-testid="toolbar">
+            <button data-testid="like">Like</button>
+            <button data-testid="share">Share</button>
+          </div>
+        </article>
+      </div>
+      <button data-testid="after">After</button>`,
+    );
+    await page.evaluate(
+      async ({ v1, v2 }) => {
+        Object.defineProperty(document.body, "focusGroup", {
+          configurable: true,
+          value: { supports: () => false },
+        });
+        (await import(v1)).polyfill(
+          document.querySelector('[data-testid="toolbar"]'),
+        );
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        (await import(v2)).polyfill(
+          document.querySelector('[data-testid="feed"]'),
+        );
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      },
+      {
+        v1: buildSpecifier(project),
+        v2: buildSpecifier(project, { unstableV2: true }),
+      },
+    );
+    expect(
+      await page.evaluate(
+        async (v2) => {
+          const { FocusGroup } = await import(v2);
+          const state = globalThis.__FOCUSGROUP_POLYFILL__;
+          return (
+            state.m.get(
+              document.querySelector('[data-testid="toolbar"]'),
+            ) instanceof FocusGroup
+          );
+        },
+        buildSpecifier(project, { unstableV2: true }),
+      ),
+    ).toBe(false);
+
+    // The feed suppresses the V1 toolbar's tab stop while its item is
+    // inactive, and restores it when the item becomes active.
+    await page.getByTestId("one").focus();
+    await expect(page.getByTestId("like")).toHaveAttribute("tabindex", "-1");
+    await pressTab(page, project);
+    await expect(page.getByTestId("after")).toBeFocused();
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("two")).toBeFocused();
+    await pressTab(page, project);
+    await expect(page.getByTestId("like")).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("share")).toBeFocused();
+    await page.getByTestId("one").focus();
+    await expect(page.getByTestId("share")).toHaveAttribute("tabindex", "-1");
+    await expect(page.getByTestId("like")).toHaveAttribute("tabindex", "-1");
+  });
+
+  test("V2 polyfill() claims a live V1 toolbar that later uses item controls", async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(
+      page,
+      controlsMarkup("toolbar"),
+      [buildSpecifier(project)],
+      { native: false },
+    );
+    expect(await groupKind(page, project, "owner")).toBe("v1");
+    await page.evaluate(
+      async (v2) =>
+        (await import(v2)).polyfill(
+          document.querySelector('[data-testid="owner"]'),
+        ),
+      buildSpecifier(project, { unstableV2: true }),
+    );
+    await frame(page);
+    // A plain toolbar keeps its V1 instance...
+    expect(await groupKind(page, project, "owner")).toBe("v1");
+    await page
+      .getByTestId("owner")
+      .evaluate((el) => el.setAttribute("focusgroup", "toolbar itemcontrols"));
+    await frame(page);
+    await frame(page);
+    // ...until it uses V2 features.
+    expect(await groupKind(page, project, "owner")).toBe("v2");
+    await page.getByTestId("c1").focus();
+    await expect(page.getByTestId("c2-action")).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+  });
+
+  test("V2 upgrades a pending V1 owner that gains item controls before its frame", async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(page, controlsMarkup("toolbar"), [], { native: false });
+    await page.evaluate(
+      async ({ v1, v2 }) => {
+        const stable = await import(v1);
+        const unstable = await import(v2);
+        stable.polyfill();
+        // A plain toolbar: V2 leaves V1's pending reservation in place.
+        unstable.polyfill();
+        document
+          .querySelector('[data-testid="owner"]')
+          .setAttribute("focusgroup", "toolbar itemcontrols");
+      },
+      {
+        v1: buildSpecifier(project),
+        v2: buildSpecifier(project, { unstableV2: true }),
+      },
+    );
+    await frame(page);
+    await frame(page);
+    expect(await groupKind(page, project, "owner")).toBe("v2");
+    await page.getByTestId("c1").focus();
+    await expect(page.getByTestId("c2-action")).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
+  });
+
+  test("V2 keeps the remembered item of a V1 owner it takes over", async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(
+      page,
+      `${controlsMarkup("toolbar itemcontrols")}<button data-testid="after">After</button>`,
+      [buildSpecifier(project)],
+      { native: false },
+    );
+    expect(await groupKind(page, project, "owner")).toBe("v1");
+    await page.getByTestId("c1").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("c2")).toBeFocused();
+    await page.getByTestId("after").focus();
+    await page.evaluate(
+      async (v2) => (await import(v2)).polyfill(),
+      buildSpecifier(project, { unstableV2: true }),
+    );
+    await frame(page);
+    expect(await groupKind(page, project, "owner")).toBe("v2");
+    await expect(page.getByTestId("c1")).toHaveAttribute("tabindex", "-1");
+    await expect(page.getByTestId("c2")).toHaveAttribute("tabindex", "0");
+    await pressTab(page, project, true);
+    await expect(page.getByTestId("c2")).toBeFocused();
+  });
+
+  const toolbarMarkup = `<div focusgroup="toolbar" data-testid="owner">
+      <div tabindex="0" data-testid="one">One</div>
+      <div tabindex="0" data-testid="two">Two</div>
+    </div>
+    <button data-testid="after">After</button>`;
+
+  test("V2 takes over a V1 toolbar that V1 hands to native support as a feed", async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(
+      page,
+      toolbarMarkup,
+      [buildSpecifier(project), buildSpecifier(project, { unstableV2: true })],
+      { native: true, supports: [] },
+    );
+    expect(await groupKind(page, project, "owner")).toBe("v1");
+    // V1's owner observer runs first and hands its unknown `feed` to native.
+    await page
+      .getByTestId("owner")
+      .evaluate((el) => el.setAttribute("focusgroup", "feed"));
+    await frame(page);
+    expect(await groupKind(page, project, "owner")).toBe("v2");
+    await expect(page.getByTestId("owner")).toHaveComputedRole("feed");
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("two")).toBeFocused();
+  });
+
+  test("V2 keeps the remembered item of a V1 toolbar that becomes a feed", async ({
+    page,
+  }, { project }) => {
+    await polyfillWith(
+      page,
+      toolbarMarkup,
+      [buildSpecifier(project), buildSpecifier(project, { unstableV2: true })],
+      { native: false },
+    );
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("two")).toBeFocused();
+    await page.getByTestId("after").focus();
+    // V1's owner observer runs first and makes its unknown `feed` inert.
+    await page
+      .getByTestId("owner")
+      .evaluate((el) => el.setAttribute("focusgroup", "feed"));
+    await frame(page);
+    expect(await groupKind(page, project, "owner")).toBe("v2");
+    await expect(page.getByTestId("one")).toHaveAttribute("tabindex", "-1");
+    await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "0");
+  });
+
+  test("V2 shadowless restores its detached feed beside full V1", async ({
+    page,
+  }, { project }) => {
+    test.skip(project.name !== "chromium", "Loads fixed bundles once");
+    await polyfillWith(
+      page,
+      `<section data-testid="host"><div focusgroup="feed" data-testid="feed">
+        <div tabindex="0" data-testid="one">One</div>
+        <div tabindex="0" data-testid="two">Two</div>
+      </div></section>`,
+      ["/build/index.mjs", "/build/unstable-v2-shadowless.mjs"],
+      { native: false },
+    );
+    await page.evaluate(async () => {
+      const feed = document.querySelector('[data-testid="feed"]');
+      feed.remove();
+      // Both removal observers run; V1's first.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      document.querySelector('[data-testid="host"]').append(feed);
+    });
+    await frame(page);
+    expect(
+      await page.evaluate(async () => {
+        const { FocusGroup } = await import(
+          "/build/unstable-v2-shadowless.mjs"
+        );
+        return (
+          globalThis.__FOCUSGROUP_POLYFILL__.m.get(
+            document.querySelector('[data-testid="feed"]'),
+          ) instanceof FocusGroup
+        );
+      }),
+    ).toBe(true);
+    await expect(page.getByTestId("feed")).toHaveComputedRole("feed");
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("two")).toBeFocused();
+  });
+
+  test("V2 restores a V1 owner detached before it took over", async ({ page }, {
+    project,
+  }) => {
+    await polyfillWith(
+      page,
+      `<section data-testid="host">
+        <div focusgroup="toolbar" data-testid="toolbar">
+          <button data-testid="t1">T1</button><button data-testid="t2">T2</button>
+        </div>
+      </section>`,
+      [],
+      { native: false },
+    );
+    await page.evaluate(
+      async ({ v1, v2 }) => {
+        (await import(v1)).polyfill();
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const toolbar = document.querySelector('[data-testid="toolbar"]');
+        toolbar.remove();
+        // V1's removal observer tears the detached owner down.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        (await import(v2)).polyfill();
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        document.querySelector('[data-testid="host"]').append(toolbar);
+      },
+      {
+        v1: buildSpecifier(project),
+        v2: buildSpecifier(project, { unstableV2: true }),
+      },
+    );
+    await frame(page);
+    await expect(page.getByTestId("t2")).toHaveAttribute("tabindex", "-1");
+    await page.getByTestId("t1").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("t2")).toBeFocused();
+  });
+
+  test("V2 shadowless keeps full V1 body observers watching shadow roots @shadow", async ({
+    page,
+  }) => {
+    await polyfillWith(page, `<div data-testid="host"></div>`, [], {
+      native: false,
+    });
+    const kept = await page.evaluate(async () => {
+      (await import("/build/index.mjs")).polyfillBodyAndObserve();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const state = globalThis.__FOCUSGROUP_POLYFILL__;
+      const observers = [state.g, state.r];
+      (
+        await import("/build/unstable-v2-shadowless.mjs")
+      ).polyfillBodyAndObserve();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      // A shadow root attached and rendered into afterwards.
+      const root = document
+        .querySelector('[data-testid="host"]')
+        .attachShadow({ mode: "open" });
+      root.innerHTML = `<div focusgroup="toolbar">
+        <button data-testid="s1">S1</button><button data-testid="s2">S2</button>
+      </div>`;
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div focusgroup="feed" data-testid="feed">
+          <div tabindex="0">One</div><div tabindex="0">Two</div>
+        </div>`,
+      );
+      return state.g === observers[0] && state.r === observers[1];
+    });
+    await expect(page.getByTestId("s2")).toHaveAttribute("tabindex", "-1");
+    await page.getByTestId("s1").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("s2")).toBeFocused();
+    // V2 still polyfills owners added to the light DOM.
+    await expect(page.getByTestId("feed")).toHaveComputedRole("feed");
+    // The V1 observers stay installed, so a full V2 bundle can still take
+    // them over.
+    expect(kept).toBe(true);
+    expect(
+      await page.evaluate(async () => {
+        await import("/build/unstable-v2.mjs");
+        const state = globalThis.__FOCUSGROUP_POLYFILL__;
+        return [
+          state.v.get(state.g),
+          state.v.get(state.r),
+          state.g instanceof MutationObserver,
+        ];
+      }),
+    ).toEqual([2, 2, false]);
+  });
+
+  test("V2 polyfill() replaces many V1 owners in one batch", async ({ page }, {
+    project,
+  }) => {
+    const count = 200;
+    await polyfillWith(
+      page,
+      Array.from(
+        { length: count },
+        (_, i) =>
+          `<div focusgroup="toolbar itemcontrols"><button>A${i}</button><button>B${i}</button></div>`,
+      ).join(""),
+      [buildSpecifier(project)],
+      { native: false },
+    );
+    const result = await page.evaluate(
+      async (v2) => {
+        const { FocusGroup, polyfill } = await import(v2);
+        const state = globalThis.__FOCUSGROUP_POLYFILL__;
+        let captures = 0;
+        for (const observer of state.p) {
+          const capture = observer.capture;
+          observer.capture = function (...args) {
+            captures++;
+            return capture.apply(this, args);
+          };
+        }
+        const observers = state.p.size;
+        polyfill();
+        const teardown = captures;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        return {
+          observers,
+          teardown,
+          upgraded: [...state.m.values()].filter(
+            (group) => group instanceof FocusGroup,
+          ).length,
+        };
+      },
+      buildSpecifier(project, { unstableV2: true }),
+    );
+    expect(result.observers).toBeGreaterThanOrEqual(count);
+    expect(result.upgraded).toBe(count);
+    // One batch captures each observer when it opens and closes; one batch
+    // per owner would capture every remaining observer per owner (~count²).
+    expect(result.teardown).toBeLessThanOrEqual(3 * result.observers);
+  });
+});
+
+test("declarations keep unstable V2 types out of the stable entrypoint", async () => {
+  const types = join(buildDir, "types");
+  const stable = await Promise.all(
+    [
+      "index.d.ts",
+      "focusgroup.d.ts",
+      "focusgroup-items.d.ts",
+      "polyfill.d.ts",
+      "utils.d.ts",
+      "constants.d.ts",
+    ].map((file) => readFile(join(types, file), "utf8")),
+  );
+  for (const source of stable) {
+    expect(source).not.toMatch(
+      /"grid"|"feed"|\bGRID\b|\bFEED\b|itemcontrols|\bmanual\b|rowEdge|colEdge|\/v2\//,
+    );
+  }
+  const unstable = await readFile(join(types, "v2", "index.d.ts"), "utf8");
+  expect(unstable).toContain("@experimental");
+  expect(unstable).toContain("minor release");
+  expect(unstable).toContain('export { FocusGroup } from "./focusgroup.js"');
+  const v2Types = await readFile(join(types, "v2", "constants.d.ts"), "utf8");
+  expect(v2Types).toMatch(/\bFEED\b/);
+  expect(v2Types).toMatch(/\bGRID\b/);
+});
+
+/**
+ * Reads `entry` and every module it statically imports from `buildDir`.
+ *
+ * @param {string} entry
+ * @returns {Promise<Map<string, string>>} Source by file name.
+ */
+async function readImportGraph(entry) {
+  /** @type {Map<string, string>} */
+  const graph = new Map();
+  const visit = async (file) => {
+    if (graph.has(file)) {
+      return;
+    }
+    const source = await readFile(join(buildDir, file), "utf8");
+    graph.set(file, source);
+    for (const [, specifier] of source.matchAll(
+      /^\s*(?:import|export)\b[^;]*?["'](\.{1,2}\/[^"']+)["']/gm,
+    )) {
+      await visit(join(file, "..", specifier));
+    }
+  };
+  await visit(entry);
+  return graph;
+}
+
+test("stable bundles exclude unstable V2 code", async () => {
+  // Item controls' rendering observation (fullscreen, popover toggles and
+  // class/style changes) is V2-only too.
+  const unstable =
+    /itemcontrols|rendering-observer|fullscreenchange|popover|"toggle"|gridcell|focusgrouprow|feed|__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__/;
+  // Item controls' writers and the V2 item lookup keep their names in the
+  // minified bundles (they are class members or exports).
+  const v2Only = /itemForNode|setControlActive|releaseControl/;
+  // Not even comments or literals name the V2 entrypoint or the `grid`
+  // behavior.
+  const v2Words = /unstable-v2|\bgrid\b/i;
+  for (const file of ["index.min.mjs", "index-shadowless.min.mjs"]) {
+    const source = await readFile(join(buildDir, file), "utf8");
+    expect(source).not.toMatch(unstable);
+    expect(source).not.toMatch(v2Only);
+    expect(source).not.toMatch(v2Words);
+  }
+  // The unminified ESM graphs keep JSDoc, so shared modules must not even
+  // mention V2 features.
+  for (const entry of ["index.mjs", "index-shadowless.mjs"]) {
+    const graph = await readImportGraph(entry);
+    expect(
+      [...graph.keys()].filter((file) =>
+        /^(?:tree-walker|observable)-item-collection/.test(file),
+      ),
+    ).toHaveLength(2);
+    expect(
+      [...graph.keys()].filter((file) => /item-controls|\bv2\//.test(file)),
+    ).toEqual([]);
+    for (const [file, source] of graph) {
+      expect(source, file).not.toMatch(unstable);
+      expect(source, file).not.toMatch(v2Only);
+      expect(source, file).not.toMatch(v2Words);
+    }
+  }
+  // Both V2 graphs carry them.
+  for (const entry of ["unstable-v2.mjs", "unstable-v2-shadowless.mjs"]) {
+    const sources = [...(await readImportGraph(entry)).values()].join("\n");
+    for (const name of ["itemForNode", "setControlActive", "releaseControl"]) {
+      expect(sources).toContain(name);
+    }
+  }
+  for (const file of [
+    "unstable-v2.min.mjs",
+    "unstable-v2-shadowless.min.mjs",
+  ]) {
+    const source = await readFile(join(buildDir, file), "utf8");
+    expect(source).toMatch(/__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__/);
+    expect(source).toMatch(/focusgrouprow/);
+    expect(source).toMatch(/fullscreenchange/);
+  }
+});
+
+test("TypeScript consumers get entrypoint-specific behavior types", async () => {
+  test.skip(test.info().project.name !== "chromium", "Type-checks once");
+  const { default: ts } = await import("typescript");
+  const packageDir = fileURLToPath(new URL("../../../", import.meta.url));
+  const consumers = join(packageDir, "tests", "types");
+  const { exports } = JSON.parse(
+    await readFile(join(packageDir, "package.json"), "utf8"),
+  );
+  const consumer = await readFile(join(consumers, "consumer.ts"), "utf8");
+  /** @type {Record<string, string[]>} */
+  const paths = {};
+  for (const [subpath, { types }] of Object.entries(exports)) {
+    const specifier = `@microsoft/focusgroup-polyfill${subpath.slice(1)}`;
+    expect(consumer).toContain(`from "${specifier}";`);
+    if (process.env.FOCUSGROUP_TEST_BUILD) {
+      // Another build's types, where `package.json#exports` maps them; the
+      // current build's resolve through the package's own exports.
+      paths[specifier] = [join(buildDir, types.replace(/^\.\/build\//, ""))];
+    }
+  }
+  /**
+   * @param {string} file
+   */
+  const diagnose = (file) =>
+    ts
+      .getPreEmitDiagnostics(
+        ts.createProgram([join(consumers, file)], {
+          strict: true,
+          noEmit: true,
+          skipLibCheck: false,
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.ESNext,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+          lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"],
+          types: [],
+          paths,
+        }),
+      )
+      .map((diagnostic) =>
+        ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+      );
+  // Every `package.json#exports` subpath, and the unstable V2 global.
+  expect(diagnose("consumer.ts")).toEqual([]);
+  // A stable-only consumer does not get the unstable V2 global.
+  expect(diagnose("stable-consumer.ts")).toEqual([]);
+});
+
+test("every runtime subpath export loads its entrypoint's behavior", async ({
+  page,
+}) => {
+  test.skip(test.info().project.name !== "chromium", "Loads every bundle once");
+  const packageDir = fileURLToPath(new URL("../../../", import.meta.url));
+  const { name, exports } = JSON.parse(
+    await readFile(join(packageDir, "package.json"), "utf8"),
+  );
+  const require = createRequire(join(packageDir, "package.json"));
+  expect(Object.keys(exports)).toHaveLength(12);
+  for (const [subpath, { default: file }] of Object.entries(exports)) {
+    const resolved = require.resolve(`${name}${subpath.slice(1)}`);
+    expect(resolved, subpath).toBe(join(packageDir, file));
+    await page.goto("about:blank");
+    await page.goto("/test.html");
+    await page.setContent(`
+      <div focusgroup="toolbar" id="toolbar"><button>One</button><button>Two</button></div>
+      <div focusgroup="feed" id="feed"><article tabindex="0">One</article><article tabindex="0">Two</article></div>
+      <div focusgroup="toolbar" id="shadow"><span id="host"></span></div>`);
+    const loaded = await page.evaluate(
+      async (url) => {
+        // Mask native support, which chromium may inherit on `HTMLElement`.
+        Object.defineProperty(document.body, "focusGroup", {
+          configurable: true,
+          value: undefined,
+        });
+        document
+          .getElementById("host")
+          .attachShadow({ mode: "open" }).innerHTML =
+          "<button>One</button><button>Two</button>";
+        const { polyfill } = await import(url);
+        polyfill();
+        await new Promise(requestAnimationFrame);
+        const decorated = (root) =>
+          root
+            .querySelector(":is(button, article)")
+            .hasAttribute("data-fg-ati");
+        return {
+          toolbar: decorated(document.getElementById("toolbar")),
+          feed: decorated(document.getElementById("feed")),
+          shadow: decorated(document.getElementById("host").shadowRoot),
+        };
+      },
+      `/${relative(packageDir, resolved).split(sep).join("/")}`,
+    );
+    expect(loaded, subpath).toEqual({
+      toolbar: true,
+      feed: subpath.startsWith("./unstable-v2"),
+      shadow: !subpath.includes("shadowless"),
+    });
+  }
+});

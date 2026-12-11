@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPage, test } from "./utils.js";
 
 test("suppressed authored tabindex parsing matches the browser", async ({
   page,
@@ -56,16 +55,22 @@ test("itemcontrols defaults belong to behavior config, not behavior tokens", asy
   await setupPage(page, project, "<main></main>");
   expect(
     await page.evaluate(async () => {
-      const { BehaviorMap, BehaviorToken } = await import(
-        "/build/constants.mjs"
+      // Builds from before the `/unstable-v2` split keep them in the stable
+      // constants.
+      const constants = await import("/build/v2/constants.mjs").catch(
+        () => import("/build/constants.mjs"),
       );
+      const V2BehaviorMap = constants.V2BehaviorMap ?? constants.BehaviorMap;
+      const V2BehaviorToken =
+        constants.V2BehaviorToken ?? constants.BehaviorToken;
       return {
-        feed: BehaviorMap.feed.itemControls,
-        grid: BehaviorMap.grid.itemControls,
-        toolbar: BehaviorMap.toolbar.itemControls,
+        feed: V2BehaviorMap.feed.itemControls,
+        grid: V2BehaviorMap.grid.itemControls,
+        // V1 behaviors inherit the stable map, which omits the V2-only default.
+        toolbar: Boolean(V2BehaviorMap.toolbar.itemControls),
         modifierIsBehavior:
-          Object.values(BehaviorToken).includes("itemcontrols") ||
-          Object.values(BehaviorToken).includes("noitemcontrols"),
+          Object.values(V2BehaviorToken).includes("itemcontrols") ||
+          Object.values(V2BehaviorToken).includes("noitemcontrols"),
       };
     }),
   ).toEqual({
@@ -140,8 +145,8 @@ test("model-backed item controls need no DOM discovery", async ({ page }, {
       }
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   await page.locator("#one").focus();
   await pressTab(page, project);

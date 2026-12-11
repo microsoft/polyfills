@@ -1,6 +1,6 @@
 {
   "type": "patch",
-  "comment": "Honor focusgroupstart when choosing the initial tab stop in grid focusgroups",
+  "comment": "Honor focusgroupstart when choosing the initial tab stop in unstable V2 grid focusgroups (@microsoft/focusgroup-polyfill/unstable-v2)",
   "packageName": "@microsoft/focusgroup-polyfill",
   "email": "dmytrokirpa@microsoft.com",
   "dependentChangeType": "none"

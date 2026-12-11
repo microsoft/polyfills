@@ -816,28 +816,32 @@ test.describe("parseDefinition()", () => {
       wrap: false,
       axis: "inline",
       memory: true,
-      itemcontrols: false,
-      noitemcontrols: false,
     });
   });
 
-  test("parses V2 defaults and noitemcontrols precedence", async ({ page }) => {
-    expect(await parse(page, "feed")).toMatchObject({
-      behavior: "feed",
-      axis: "block",
-      wrap: false,
-      itemcontrols: true,
-    });
-    expect((await parse(page, "grid")).itemcontrols).toBe(true);
-    expect((await parse(page, "toolbar itemcontrols")).itemcontrols).toBe(true);
+  test("ignores the unstable V2 behaviors", async ({ page }) => {
+    for (const attr of ["feed", "grid", "grid manual rowwrap colflow"]) {
+      expect(await parse(page, attr)).toEqual({
+        behavior: null,
+        wrap: false,
+        axis: undefined,
+        memory: true,
+      });
+    }
+    expect((await parse(page, "feed toolbar")).behavior).toBe("toolbar");
+  });
+
+  test("ignores the unstable V2 modifiers", async ({ page }) => {
+    const plain = await parse(page, "toolbar");
     for (const attr of [
-      "feed noitemcontrols",
-      "grid itemcontrols noitemcontrols",
-      "toolbar noitemcontrols itemcontrols",
+      "toolbar itemcontrols",
+      "toolbar noitemcontrols",
+      "toolbar itemcontrols noitemcontrols",
     ]) {
-      expect((await parse(page, attr)).itemcontrols).toBe(false);
+      expect(await parse(page, attr)).toEqual(plain);
     }
   });
+
   test("uses the first valid behavior token regardless of position", async ({
     page,
   }) => {
