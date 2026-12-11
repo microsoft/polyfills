@@ -113,6 +113,809 @@ test("native tables support two-dimensional navigation", async ({ page }, {
   await expect(page.getByTestId("b1")).toBeFocused();
 });
 
+test("non-rendered table rows are excluded from the grid", async ({ page }, {
+  project,
+}) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <table role="grid" focusgroup="grid">
+        <tbody>
+          <tr><td tabindex="0" data-testid="a1">A1</td><td tabindex="0" data-testid="a2">A2</td></tr>
+          <tr style="display: none"><td tabindex="0">H1</td><td tabindex="0">H2</td></tr>
+          <tr><td tabindex="0" data-testid="c1">C1</td><td tabindex="0" data-testid="c2">C2</td></tr>
+        </tbody>
+      </table>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("c1")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("c2")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("a2")).toBeFocused();
+});
+
+test("hidden and inert manual rows are excluded from the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow>
+          <button data-testid="a1">A1</button><button data-testid="a2">A2</button>
+        </div>
+        <div focusgrouprow hidden><button>H1</button></div>
+        <div focusgrouprow hidden="until-found"><button>U1</button></div>
+        <div focusgrouprow inert><button>I1</button><button>I2</button></div>
+        <div focusgrouprow>
+          <button data-testid="d1">D1</button><button data-testid="d2">D2</button>
+        </div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a2").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("d2")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("a2")).toBeFocused();
+});
+
+test("rows under an inert owner ancestor are excluded from the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div inert>
+        <div focusgroup="grid manual">
+          <div focusgrouprow><button data-testid="a1">A1</button></div>
+          <div focusgrouprow><button data-testid="b1">B1</button></div>
+        </div>
+      </div>
+    `,
+  );
+
+  await expect(page.getByTestId("a1")).not.toHaveAttribute("data-fg-item");
+  await expect(page.getByTestId("b1")).not.toHaveAttribute("data-fg-item");
+});
+
+test("a grid in an open modal dialog escapes outer inertness", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div inert>
+        <dialog>
+          <div focusgroup="grid manual">
+            <div focusgrouprow><button data-testid="a1">A1</button></div>
+            <div focusgrouprow><button data-testid="b1">B1</button></div>
+          </div>
+        </dialog>
+      </div>
+      <script>document.querySelector("dialog").showModal();</script>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("content-visibility: hidden rows and cells are excluded from the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow>
+          <button data-testid="a1">A1</button><button data-testid="a2">A2</button>
+        </div>
+        <div focusgrouprow style="content-visibility: hidden">
+          <button>H1</button><button>H2</button><button>H3</button>
+        </div>
+        <div focusgrouprow>
+          <button data-testid="c1">C1</button><button data-testid="c2">C2</button>
+          <div style="content-visibility: hidden"><button>C3</button></div>
+        </div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a2").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("c2")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("a2")).toBeFocused();
+});
+
+test("focusables inside inert subtrees don't count as grid targets", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow>
+          <div>
+            <button data-testid="a1">A1</button>
+            <div inert><button>Inert</button></div>
+          </div>
+        </div>
+        <div focusgrouprow><div><button data-testid="b1">B1</button></div></div>
+        <div inert><button>Stray</button></div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("a1")).toBeFocused();
+});
+
+test("a grid behind an open modal dialog is excluded", async ({ page }, {
+  project,
+}) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <dialog><button>Close</button></dialog>
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow><button data-testid="b1">B1</button></div>
+      </div>
+      <script>document.querySelector("dialog").showModal();</script>
+    `,
+  );
+
+  await expect(page.getByTestId("a1")).not.toHaveAttribute("data-fg-item");
+  await expect(page.getByTestId("b1")).not.toHaveAttribute("data-fg-item");
+});
+
+test("an open modal dialog row escapes an inert owner ancestor", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div inert>
+        <div focusgroup="grid manual">
+          <dialog focusgrouprow>
+            <button data-testid="a1">A1</button><button data-testid="a2">A2</button>
+          </dialog>
+        </div>
+      </div>
+      <script>document.querySelector("dialog").showModal();</script>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("a2")).toBeFocused();
+});
+
+test("a hidden=until-found row rendered by author CSS participates", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <style>
+        [hidden="until-found"] { display: block; content-visibility: visible; }
+      </style>
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow hidden="until-found">
+          <button data-testid="b1">B1</button>
+        </div>
+        <div focusgrouprow><button data-testid="c1">C1</button></div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("CSS interactivity: inert rows, cells and targets are excluded", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow>
+          <div>
+            <button data-testid="a1">A1</button>
+            <span style="interactivity: inert"><button>N</button></span>
+          </div>
+          <div style="interactivity: inert"><button>C</button></div>
+        </div>
+        <div focusgrouprow style="interactivity: inert">
+          <div><button>R1</button></div><div><button>R2</button></div>
+        </div>
+        <div focusgrouprow><div><button data-testid="c1">C1</button></div></div>
+      </div>
+    `,
+  );
+  test.skip(
+    !(await page.evaluate(() => CSS.supports("interactivity", "inert"))),
+    "CSS interactivity is unsupported",
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("c1")).toBeFocused();
+});
+
+test("toggling CSS interactivity: inert on a row via class updates the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <style>.inert { interactivity: inert; }</style>
+      <div focusgroup="grid manual">
+        <div focusgrouprow><div><button data-testid="a1">A1</button></div></div>
+        <div focusgrouprow data-testid="b"><div><button data-testid="b1">B1</button></div></div>
+        <div focusgrouprow><div><button data-testid="c1">C1</button></div></div>
+      </div>
+    `,
+  );
+  test.skip(
+    !(await page.evaluate(() => CSS.supports("interactivity", "inert"))),
+    "CSS interactivity is unsupported",
+  );
+  const toggle = (force) =>
+    page.getByTestId("b").evaluate((row, force) => {
+      // Class-only changes that keep every element visible still rebuild.
+      row.classList.toggle("inert", force);
+      return new Promise(requestAnimationFrame);
+    }, force);
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+  await toggle(true);
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("c1")).toBeFocused();
+  await toggle(false);
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("toggling CSS interactivity: inert on a never-visible cell via class updates the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <style>.inert { interactivity: inert; }</style>
+      <div focusgroup="grid manual">
+        <div focusgrouprow>
+          <div><button data-testid="a1">A1</button></div>
+          <div><button data-testid="a2">A2</button></div>
+        </div>
+        <div focusgrouprow>
+          <div><button data-testid="b1">B1</button></div>
+          <div><button data-testid="b2">B2</button></div>
+          <div class="inert" style="display: contents" data-testid="extra"></div>
+        </div>
+      </div>
+    `,
+  );
+  test.skip(
+    !(await page.evaluate(() => CSS.supports("interactivity", "inert"))),
+    "CSS interactivity is unsupported",
+  );
+  const toggle = (force) =>
+    page.getByTestId("extra").evaluate((cell, force) => {
+      // The empty `display: contents` cell is never visible, so only its CSS
+      // inertness changes.
+      cell.classList.toggle("inert", force);
+      return new Promise(requestAnimationFrame);
+    }, force);
+  const navigate = async (from, key, to) => {
+    await page.getByTestId(from).focus();
+    await page.keyboard.press(key);
+    await expect(page.getByTestId(to)).toBeFocused();
+  };
+
+  await navigate("a1", "ArrowDown", "b1");
+  // A participating extra cell makes the rows ragged, invalidating the grid.
+  await toggle(false);
+  await navigate("a1", "ArrowDown", "a1");
+  await toggle(true);
+  await navigate("a1", "ArrowDown", "b1");
+});
+
+test("rows made inert by an open modal dialog row don't invalidate the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <dialog focusgrouprow>
+          <button data-testid="a1">A1</button><button data-testid="a2">A2</button>
+        </dialog>
+        <div focusgrouprow><button>B1</button><button>B2</button></div>
+      </div>
+      <script>document.querySelector("dialog").showModal();</script>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("a2")).toBeFocused();
+});
+
+test("content-visibility: hidden doesn't exclude display: contents rows", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow style="display: contents; content-visibility: hidden">
+          <button data-testid="b1">B1</button>
+        </div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("stray focusables made inert by an open modal dialog row don't invalidate the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <dialog focusgrouprow>
+          <button data-testid="a1">A1</button><button data-testid="a2">A2</button>
+        </dialog>
+        <button>Stray</button>
+      </div>
+      <script>document.querySelector("dialog").showModal();</script>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("a2")).toBeFocused();
+});
+
+test("display: contents rows with content-visibility: hidden participate without native checkVisibility", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <script>delete Element.prototype.checkVisibility;</script>
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow style="display: contents; content-visibility: hidden">
+          <button data-testid="b1">B1</button>
+        </div>
+      </div>
+    `,
+  );
+
+  expect(
+    await page.evaluate(() => "checkVisibility" in Element.prototype),
+  ).toBe(false);
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("inline rows with content-visibility: hidden participate without native checkVisibility", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <script>delete Element.prototype.checkVisibility;</script>
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <span focusgrouprow style="content-visibility: hidden">
+          <button data-testid="b1">B1</button>
+        </span>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+for (const nativeCheckVisibility of [true, false]) {
+  test(`content-visibility: hidden doesn't exclude native table rows or row groups${nativeCheckVisibility ? "" : " without native checkVisibility"}`, async ({
+    page,
+  }, { project }) => {
+    await setupPage(
+      page,
+      project,
+      `
+        ${nativeCheckVisibility ? "" : "<script>delete Element.prototype.checkVisibility;</script>"}
+        <table focusgroup="grid">
+          <tbody>
+            <tr><td><button data-testid="a1">A1</button></td></tr>
+          </tbody>
+          <tbody style="content-visibility: hidden">
+            <tr style="content-visibility: hidden">
+              <td><button data-testid="b1">B1</button></td>
+            </tr>
+          </tbody>
+        </table>
+      `,
+    );
+
+    await page.getByTestId("a1").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("b1")).toBeFocused();
+  });
+}
+
+test("a modal dialog row assigned to an inert slot participates @shadow", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual" id="grid">
+        <dialog focusgrouprow>
+          <button data-testid="a1">A1</button><button data-testid="a2">A2</button>
+        </dialog>
+      </div>
+      <script>
+        grid.attachShadow({ mode: "open" }).innerHTML = "<slot inert></slot>";
+        grid.querySelector("dialog").showModal();
+      </script>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("a2")).toBeFocused();
+});
+
+test("a content-visibility: hidden cell that is itself a target participates", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow>
+          <div tabindex="0" data-testid="b1" style="content-visibility: hidden">
+            <button>Suppressed</button>
+            <div focusgrouprow>Suppressed row marker</div>
+          </div>
+        </div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("visible targets inside visibility: hidden rows participate without native checkVisibility", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <script>delete Element.prototype.checkVisibility;</script>
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow style="visibility: hidden">
+          <button data-testid="b1" style="visibility: visible">B1</button>
+        </div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("grids initialize when the :modal selector is unsupported", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <script>
+        for (const proto of [Element.prototype, Document.prototype, DocumentFragment.prototype]) {
+          for (const name of ["matches", "querySelector"]) {
+            const original = proto[name];
+            if (!original) continue;
+            proto[name] = function (selector) {
+              if (String(selector).includes(":modal")) {
+                throw new DOMException("unsupported", "SyntaxError");
+              }
+              return original.call(this, selector);
+            };
+          }
+        }
+      </script>
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow><button data-testid="b1">B1</button></div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("toggling hidden or inert on a row updates the grid", async ({ page }, {
+  project,
+}) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow data-testid="row">
+          <button data-testid="b1">B1</button>
+        </div>
+        <div focusgrouprow><button data-testid="c1">C1</button></div>
+      </div>
+    `,
+  );
+
+  const row = page.getByTestId("row");
+  const arrowDownFromA1 = async (target) => {
+    await page.getByTestId("a1").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId(target)).toBeFocused();
+  };
+  await arrowDownFromA1("b1");
+  await row.evaluate((el) => {
+    el.hidden = true;
+  });
+  await arrowDownFromA1("c1");
+  await row.evaluate((el) => {
+    el.hidden = false;
+  });
+  await arrowDownFromA1("b1");
+  await row.evaluate((el) => {
+    el.inert = true;
+  });
+  await arrowDownFromA1("c1");
+  await row.evaluate((el) => {
+    el.inert = false;
+  });
+  await arrowDownFromA1("b1");
+});
+
+test("closed disclosure content inside a cell does not invalidate the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow>
+          <div>
+            <details>
+              <summary tabindex="0" data-testid="a1">A1</summary>
+              <div focusgrouprow><button>Hidden</button></div>
+            </details>
+          </div>
+        </div>
+        <div focusgrouprow><button data-testid="b1">B1</button></div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("visibility: collapse rows are excluded from the grid", async ({ page }, {
+  project,
+}) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <table role="grid" focusgroup="grid">
+        <tbody>
+          <tr><td tabindex="0" data-testid="a1">A1</td><td tabindex="0">A2</td></tr>
+          <tr style="visibility: collapse"><td tabindex="0">H1</td><td tabindex="0">H2</td></tr>
+          <tr><td tabindex="0" data-testid="c1">C1</td><td tabindex="0">C2</td></tr>
+        </tbody>
+      </table>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("c1")).toBeFocused();
+});
+
+test("closed disclosure content does not participate in a manual grid row", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <details focusgrouprow>
+          <summary tabindex="0" data-testid="a1">A1</summary>
+          <div><button>Hidden</button></div>
+        </details>
+        <div focusgrouprow><button data-testid="b1">B1</button></div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByTestId("a1")).toBeFocused();
+});
+
+test("rows forwarded through a non-rendered slot are excluded @shadow", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div>
+        <template shadowrootmode="open">
+          <div focusgroup="grid manual">
+            <template shadowrootmode="open">
+              <div focusgrouprow><button data-testid="a1">A1</button></div>
+              <div focusgrouprow><button data-testid="b1">B1</button></div>
+              <slot name="forwarded" style="display: none"></slot>
+            </template>
+            <slot name="extra" slot="forwarded"></slot>
+          </div>
+        </template>
+        <div focusgrouprow slot="extra"><button>X1</button><button>X2</button></div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("display: contents rows still participate in a manual grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow style="display: contents"><button data-testid="a1">A1</button></div>
+        <div focusgrouprow style="display: contents"><button data-testid="b1">B1</button></div>
+      </div>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b1")).toBeFocused();
+});
+
+test("hiding the same column in every row yields a narrower grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <table role="grid" focusgroup="grid">
+        <tbody>
+          <tr><td tabindex="0" data-testid="a1">A1</td><td hidden tabindex="0">A2</td><td tabindex="0" data-testid="a3">A3</td></tr>
+          <tr><td tabindex="0" data-testid="b1">B1</td><td hidden tabindex="0">B2</td><td tabindex="0" data-testid="b3">B3</td></tr>
+        </tbody>
+      </table>
+    `,
+  );
+
+  await page.getByTestId("a1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("a3")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("b3")).toBeFocused();
+});
+
+test("hiding cells inconsistently across rows invalidates the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <table role="grid" focusgroup="grid">
+        <tbody>
+          <tr><td tabindex="0" data-testid="a1">A1</td><td tabindex="0" data-testid="a2">A2</td></tr>
+          <tr><td tabindex="0" data-testid="b1">B1</td><td hidden tabindex="0">B2</td></tr>
+        </tbody>
+      </table>
+    `,
+  );
+
+  await expect(page.getByTestId("a1")).not.toHaveAttribute("data-fg-item");
+  await expect(page.getByTestId("b1")).not.toHaveAttribute("data-fg-item");
+});
+
+test("a rendered row with no participating cells invalidates the grid", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+      <div focusgroup="grid manual">
+        <div focusgrouprow><button data-testid="a1">A1</button></div>
+        <div focusgrouprow><button hidden>B1</button></div>
+      </div>
+    `,
+  );
+
+  await expect(page.getByTestId("a1")).not.toHaveAttribute("data-fg-item");
+});
+
 test("manual grids enroll focusgrouprow rows", async ({ page }, {
   project,
 }) => {

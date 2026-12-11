@@ -11,7 +11,21 @@ import {
   unregisterObserver,
 } from "./observer-registry.js";
 import { createTreeWalker } from "./shadow-utils/index.js";
-import { checkVisibility } from "./utils.js";
+import { checkVisibility, isCssInert } from "./utils.js";
+
+/**
+ * The rendering state a class/style change can alter, as independent bits:
+ * visibility, and CSS inertness, which also excludes grid rows, cells and
+ * targets (even ones that are never visible, like `display: contents`).
+ * @param {HTMLElement} element
+ * @param {HTMLElement} owner
+ * @returns {number}
+ */
+function renderingState(element, owner) {
+  return (
+    (checkVisibility(element, owner) ? 1 : 0) | (isCssInert(element) ? 2 : 0)
+  );
+}
 
 /**
  * Shared observer lifecycle for focusgroup item collections.
@@ -28,7 +42,7 @@ export class ObservableItemCollection {
     return this.#owner === owner;
   }
 
-  /** @type {Map<HTMLElement, boolean>|null} */
+  /** @type {Map<HTMLElement, number>|null} */
   #rendering = null;
 
   /** @type {MutationRecord[]} */
@@ -71,7 +85,7 @@ export class ObservableItemCollection {
       );
       do {
         const element = /** @type {HTMLElement} */ (walker.currentNode);
-        result.set(element, checkVisibility(element, owner));
+        result.set(element, renderingState(element, owner));
       } while (walker.nextNode());
       return result;
     };
@@ -94,7 +108,7 @@ export class ObservableItemCollection {
         // Selectors can affect siblings and ancestors (including :has()), not
         // just the mutated subtree. Check the entire previously captured scope.
         const unchanged = [...this.#rendering].every(
-          ([element, visible]) => checkVisibility(element, owner) === visible,
+          ([element, state]) => renderingState(element, owner) === state,
         );
         if (unchanged) {
           return;

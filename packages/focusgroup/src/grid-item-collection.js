@@ -12,10 +12,11 @@ import {
   getParentElement,
 } from "./shadow-utils/index.js";
 import {
-  checkVisibility,
   generateUniqueId,
   getGridNavigationDirection,
   hasGenericRole,
+  hidesContent,
+  isCssInert,
   isKeyboardFocusable,
   isKeyConflictElement,
   parseDefinition,
@@ -28,6 +29,122 @@ function flatChildren(element) {
         ? child.assignedElements({ flatten: true })
         : [child],
   );
+}
+
+/**
+ * Whether `element` is content suppressed by a closed `<details>`: everything
+ * but its first `<summary>` child isn't rendered, without computing to
+ * `display: none`.
+ * @param {Element} element
+ * @returns {boolean}
+ */
+function isInClosedDetails(element) {
+  const parent = element.parentElement;
+  return (
+    parent?.tagName === "DETAILS" &&
+    !parent.open &&
+    element !== parent.querySelector(":scope > summary")
+  );
+}
+
+/**
+ * The flat-tree parent of `element`, also following a slot's own assignment
+ * (as `flatChildren` does for nested slots).
+ * @param {Element} element
+ * @returns {Element | null}
+ */
+function flatParent(element) {
+  return element.assignedSlot ?? getParentElement(element);
+}
+
+/**
+ * Whether `element` or any of its flat-tree ancestors is inert. An open
+ * modal `<dialog>` escapes inertness inherited from outside it, and makes
+ * content outside it inert.
+ * @param {Element} element
+ * @returns {boolean}
+ */
+function isInert(element) {
+  for (let current = element; current; current = flatParent(current)) {
+    if (current.hasAttribute("inert")) {
+      return true;
+    }
+    if (isModalDialog(current)) {
+      return false;
+    }
+  }
+  return hasModalDialog(element.ownerDocument);
+}
+
+/**
+ * Whether `element` is an open modal `<dialog>`. `false` where `:modal`
+ * isn't supported.
+ * @param {Element} element
+ * @returns {boolean}
+ */
+function isModalDialog(element) {
+  try {
+    return element.tagName === "DIALOG" && element.matches(":modal");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `document` has an open modal `<dialog>`. `false` where `:modal`
+ * isn't supported.
+ * @param {Document} document
+ * @returns {boolean}
+ */
+function hasModalDialog(document) {
+  try {
+    return Boolean(document.querySelector("dialog:modal"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a structural grid row or cell participates in the grid, per the V2
+ * explainer: it and its flat-tree ancestors up to (excluding) `container`
+ * must be rendered and not inert. `display: contents` doesn't exclude.
+ * @param {Element} element
+ * @param {Element} container
+ * @param {() => boolean} [isSelfTarget] - Whether `element` is itself a
+ *     focus target.
+ * @returns {boolean}
+ */
+function participates(element, container, isSelfTarget = () => false) {
+  // An open modal `<dialog>` escapes inertness from above it, as in `isInert`.
+  let escaped = false;
+  for (
+    let current = element;
+    current && current !== container;
+    current = flatParent(current)
+  ) {
+    if (
+      (!escaped && current.hasAttribute("inert")) ||
+      isInClosedDetails(current)
+    ) {
+      return false;
+    }
+    escaped ||= isModalDialog(current);
+    const style = getComputedStyle(current);
+    const { display, visibility, interactivity } = style;
+    if (
+      display === "none" ||
+      visibility === "collapse" ||
+      // Its contents (the cell targets) aren't rendered; this also covers
+      // the default `hidden="until-found"` styling in Chromium. It doesn't
+      // suppress the element itself, which can still be a cell target.
+      (hidesContent(style) && !(current === element && isSelfTarget())) ||
+      // CSS inertness, where supported (`undefined` otherwise).
+      (!escaped && interactivity === "inert")
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -51,6 +168,10 @@ export class GridItemCollection {
    * @type {Map<Element, {row: number, col: number}>}
    */
   #sources = new Map();
+  /** Whether the owner was inert (including modal-inert) at last build. */
+  #ownerInert = false;
+  /** Cells kept as targets whose contents `content-visibility` suppresses. */
+  #contentHidden = new Set();
   /** @type {Set<Element>} */
   #decoratedStructuralElements = new Set();
   /** @type {AbortController|null} */
@@ -83,13 +204,6 @@ export class GridItemCollection {
     this.#build();
   }
 
-  #participates(element) {
-    return (
-      !getClosestElement(element, "[inert]") &&
-      checkVisibility(element, this.#owner)
-    );
-  }
-
   #build() {
     this.#entries = [];
     this.#indexByElement.clear();
@@ -108,8 +222,28 @@ export class GridItemCollection {
               ? [...child.children].filter((row) => row.tagName === "TR")
               : [],
         );
-    // Exclusion precedes rectangularity: hiding a column can narrow the grid.
-    const rows = structuralRows.filter((row) => this.#participates(row));
+    // Non-participating structural rows and cells are resolved out before
+    // coordinates and rectangularity (so hiding a column can narrow the grid);
+    // `#validateFullScope` skips them too.
+    const excluded = new Set();
+    this.#ownerInert = isInert(this.#owner);
+    this.#contentHidden = new Set();
+    const keep = (element, container, isSelfTarget) => {
+      if (participates(element, container, isSelfTarget)) {
+        return true;
+      }
+      excluded.add(element);
+      return false;
+    };
+    // Inertness from the owner or above is resolved per row, so a row that
+    // is an open modal `<dialog>` escapes it.
+    const rows = structuralRows.filter((row) => {
+      if (isInert(row)) {
+        excluded.add(row);
+        return false;
+      }
+      return keep(row, this.#owner);
+    });
     if (
       !rows.length ||
       (!this.#manual && !["TABLE"].includes(this.#owner.tagName))
@@ -120,7 +254,14 @@ export class GridItemCollection {
       flatChildren(row).filter(
         (cell) =>
           (this.#manual || ["TD", "TH"].includes(cell.tagName)) &&
-          this.#participates(cell),
+          keep(cell, row, () => {
+            // Kept as its own target, but its contents remain suppressed.
+            const target = isKeyboardFocusable(cell, this.#owner, true);
+            if (target) {
+              this.#contentHidden.add(cell);
+            }
+            return target;
+          }),
       ),
     );
     if (
@@ -151,7 +292,7 @@ export class GridItemCollection {
         );
         while (walker.nextNode()) {
           const child = walker.currentNode;
-          if (!this.#participates(child)) {
+          if (this.#isExcluded(child, excluded)) {
             continue;
           }
           const scope = getClosestElement(child, "[focusgroup]");
@@ -200,7 +341,7 @@ export class GridItemCollection {
     this.#rowCount = rows.length;
     this.#colCount = cells[0].length;
 
-    if (!this.#validateFullScope(structuralRows, cells)) {
+    if (!this.#validateFullScope(rows, cells, excluded)) {
       this.#entries = [];
       this.#sources = new Map();
       this.#valid = false;
@@ -234,9 +375,10 @@ export class GridItemCollection {
    *
    * @param {Element[]} rows
    * @param {Element[][]} cells
+   * @param {Set<Element>} excluded - Non-participating rows and cells.
    * @returns {boolean}
    */
-  #validateFullScope(rows, cells) {
+  #validateFullScope(rows, cells, excluded) {
     const rowSet = new Set(rows);
     const cellSet = new Set(cells.flat());
     const entryElements = new Set(this.#entries.map((e) => e.element));
@@ -248,6 +390,11 @@ export class GridItemCollection {
     );
     while (walker.nextNode()) {
       const node = walker.currentNode;
+
+      if (this.#isExcluded(node, excluded)) {
+        // Not rendered or inert, so it can't affect the grid.
+        continue;
+      }
 
       const scope = getClosestElement(node, "[focusgroup]");
       if (scope && !scope.isSameNode(this.#owner)) {
@@ -268,7 +415,7 @@ export class GridItemCollection {
         return false;
       }
 
-      if (rowSet.has(node) || cellSet.has(node) || !this.#participates(node)) {
+      if (rowSet.has(node) || cellSet.has(node)) {
         continue;
       }
 
@@ -282,6 +429,40 @@ export class GridItemCollection {
       }
     }
     return true;
+  }
+
+  /**
+   * Whether `node` is within an excluded row/cell, an inert subtree (by
+   * attribute or CSS `interactivity`), or
+   * closed-`<details>` content, between it and the owner; or inherits the
+   * owner's inertness (e.g. behind a modal dialog) without an open modal
+   * `<dialog>` in between to escape it.
+   * @param {Element} node
+   * @param {Set<Element>} excluded
+   * @returns {boolean}
+   */
+  #isExcluded(node, excluded) {
+    if (isCssInert(node)) {
+      return true;
+    }
+    for (
+      let current = node;
+      current && current !== this.#owner;
+      current = flatParent(current)
+    ) {
+      if (
+        excluded.has(current) ||
+        (current !== node && this.#contentHidden.has(current)) ||
+        current.hasAttribute("inert") ||
+        isInClosedDetails(current)
+      ) {
+        return true;
+      }
+      if (isModalDialog(current)) {
+        return false;
+      }
+    }
+    return this.#ownerInert;
   }
 
   /**

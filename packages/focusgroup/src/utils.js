@@ -572,6 +572,39 @@ export function isTopLayer(element) {
 }
 
 /**
+ * Whether computed `content-visibility: hidden` suppresses an element's
+ * contents. It only applies where size containment does: not without a
+ * principal box (`display: contents`), on internal table or ruby boxes, or on
+ * non-atomic inline boxes.
+ * @param {CSSStyleDeclaration} style - The element's computed style.
+ * @returns {boolean}
+ */
+export function hidesContent({ contentVisibility, display }) {
+  return (
+    contentVisibility === "hidden" &&
+    !["contents", "inline", "ruby"].includes(display) &&
+    !/^(table-(?!caption)|ruby-)/.test(display)
+  );
+}
+
+/** Whether CSS `interactivity: inert` is supported. */
+const supportsInteractivity =
+  typeof CSS !== "undefined" && CSS.supports?.("interactivity", "inert");
+
+/**
+ * Whether `element` is inert via CSS `interactivity`, where supported. The
+ * property is inherited, so the element's own computed value is effective.
+ * @param {Element} element
+ * @returns {boolean}
+ */
+export function isCssInert(element) {
+  return (
+    !!supportsInteractivity &&
+    getComputedStyle(element).interactivity === "inert"
+  );
+}
+
+/**
  * A light-weight, non-comprehensive ponyfill for `Element.checkVisibility()`.
  * @see https://developer.mozilla.org/en-US/docs/Web/API/Element/checkVisibility
  * @param {HTMLElement} element - The element whose visibility to check.
@@ -593,18 +626,21 @@ export function checkVisibility(element, ancestor) {
     return false;
   }
 
-  // Walk the ancestry chain checking two properties:
-  // - `visibility: hidden/collapse` — hides the element itself, so check from
-  //   `element` upward.
+  // Check two properties:
+  // - `visibility: hidden/collapse` — inherited, but descendants can override
+  //   it, so only `element`'s own computed value matters.
   // - `content-visibility: hidden` — hides an element's *content* (descendants,
   //   not itself), so check from `element`'s parent upward.
   let current = element;
   while (current) {
-    const { visibility, contentVisibility } = window.getComputedStyle(current);
-    if (["hidden", "collapse"].includes(visibility)) {
+    const style = window.getComputedStyle(current);
+    if (
+      current === element &&
+      ["hidden", "collapse"].includes(style.visibility)
+    ) {
       return false;
     }
-    if (current !== element && contentVisibility === "hidden") {
+    if (current !== element && hidesContent(style)) {
       return false;
     }
     if (!ancestor || current === ancestor) {
