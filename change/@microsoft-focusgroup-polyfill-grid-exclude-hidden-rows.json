@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Exclude non-rendered and inert rows and cells from grid focusgroup topology",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "dmytrokirpa@microsoft.com",
+  "dependentChangeType": "none"
+}
