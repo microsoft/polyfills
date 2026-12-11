@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Avoid calling getComputedStyle() on non-navigation, modified, and Home/End keydown events",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "8616962+mattcosta7@users.noreply.github.com",
+  "dependentChangeType": "none"
+}
