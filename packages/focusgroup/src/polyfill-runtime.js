@@ -45,24 +45,29 @@ export function createPolyfill({
   /** @type {WeakMap<object, number>} */
   let levels;
 
-  /** @type {WeakMap<HTMLElement, string>} */
-  let nativeMarkup;
+  /** @type {WeakMap<HTMLElement, (owner: HTMLElement) => boolean>} */
+  let nativeDefer;
 
   /** @type {HTMLElement[]} */
   let initQueue = [];
   let initScheduled = false;
 
-  // Records the markup this entrypoint handed to native support where a
-  // lower one would polyfill a fallback behavior for it instead.
+  // Whether this entrypoint leaves an owner's current markup to native
+  // support where a lower one would polyfill a fallback behavior for it.
+  /** @param {HTMLElement} element */
+  const isNativeDeferred = (element) =>
+    Boolean(upgrades?.(element) && deferToNative(parse(element)));
+
+  // Lower levels ask it again before polyfilling the owner, as its markup
+  // may change unobserved.
   /** @param {HTMLElement} element */
   const deferNative = (element) =>
-    upgrades?.(element) &&
-    nativeMarkup.set(element, element.getAttribute("focusgroup"));
+    upgrades?.(element) && nativeDefer.set(element, isNativeDeferred);
 
   if (hasDocument() && typeof MutationObserver !== "undefined") {
     elementPolyfillMap = state.m ??= new Map();
     levels = state.v ??= new WeakMap();
-    nativeMarkup = state.n ??= new WeakMap();
+    nativeDefer = state.n ??= new WeakMap();
 
     /** @type {WeakMap<object, (entries: MutationRecord[]) => void>} */
     let handlers;
@@ -285,28 +290,31 @@ export function createPolyfill({
 
       // A lower level's instance (or pending reservation, keyed by its
       // owner) is replaced when the owner needs this entrypoint. The stable
-      // one, which upgrades none, leaves the unchanged markup a higher level
-      // handed to native support.
+      // one, which upgrades none, leaves markup a higher level still hands
+      // to native support.
       const group = elementPolyfillMap.get(element);
       if (
         elementPolyfillMap.has(element)
           ? !(levels.get(group ?? element) < level && upgrades?.(element))
-          : !upgrades &&
-            nativeMarkup.get(element) === element.getAttribute("focusgroup")
+          : !upgrades && nativeDefer.get(element)?.(element)
       ) {
         continue;
       }
 
       if (deferToNative(parse(element))) {
         // A lower level's owner (or reservation) this entrypoint leaves to
-        // native support is retired like one of its own. Native support
+        // native support is retired like one of its own, so a scoped body
+        // observer no longer treats it as that level's. Native support
         // keeps no remembered item, even one a lower level's native takeover
         // kept for a claim...
-        if (elementPolyfillMap.delete(element) && group) {
-          replaced.push(group);
+        if (elementPolyfillMap.delete(element)) {
+          levels.delete(element);
+          if (group) {
+            replaced.push(group);
+          }
         }
         state.k?.delete(element);
-        // ...and lower levels leave its markup alone.
+        // ...and lower levels leave it alone while it stays that way.
         deferNative(element);
         continue;
       }
@@ -325,8 +333,8 @@ export function createPolyfill({
       // FocusGroup before the rAF callback below installs the real instance.
       elementPolyfillMap.set(element, null);
       levels.set(element, level);
-      // A native handoff of other markup no longer holds.
-      nativeMarkup.delete(element);
+      // A native handoff no longer holds.
+      nativeDefer.delete(element);
       pending.push(element);
     }
     if (replaced.length) {

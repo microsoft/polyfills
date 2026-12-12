@@ -6,8 +6,6 @@
 import { nodeContains } from "./dom.js";
 
 class ShadowMutationObserver {
-  static #shadowObservers = new Set();
-
   #root;
   #options;
   #callback;
@@ -15,6 +13,9 @@ class ShadowMutationObserver {
   #subObservers;
   #assignedObservers = new Map();
   #isObserving = false;
+  // The patched `attachShadow`'s listeners this observer is registered in.
+  #listeners = null;
+  #onAttachShadow = (shadowRoot) => this.#addSubObserver(shadowRoot);
 
   // Slot reassignment changes the flat tree without a mutation under the
   // observed owner. An empty batch signals that topology needs refreshing.
@@ -27,24 +28,29 @@ class ShadowMutationObserver {
     this.#callback([], this);
   };
 
+  // Every copy of this module (one per standalone bundle) registers with the
+  // listeners of whichever copy patched `attachShadow` first: only that patch
+  // reports new shadow roots. A legacy bundle's patch exposes none.
   static #overrideAttachShadow(win) {
     const origAttachShadow = win.Element.prototype.attachShadow;
 
-    if (origAttachShadow.__origAttachShadow) {
-      return;
+    if (!origAttachShadow.__origAttachShadow) {
+      const listeners = new Set();
+      win.Element.prototype.attachShadow = function (options) {
+        const shadowRoot = origAttachShadow.call(this, options);
+
+        for (const onAttach of listeners) {
+          onAttach(shadowRoot);
+        }
+
+        return shadowRoot;
+      };
+
+      win.Element.prototype.attachShadow.__origAttachShadow = origAttachShadow;
+      win.Element.prototype.attachShadow.__shadowListeners = listeners;
     }
 
-    Element.prototype.attachShadow = function (options) {
-      const shadowRoot = origAttachShadow.call(this, options);
-
-      for (const shadowObserver of ShadowMutationObserver.#shadowObservers) {
-        shadowObserver.#addSubObserver(shadowRoot);
-      }
-
-      return shadowRoot;
-    };
-
-    Element.prototype.attachShadow.__origAttachShadow = origAttachShadow;
+    return win.Element.prototype.attachShadow.__shadowListeners;
   }
 
   constructor(callback) {
@@ -170,7 +176,8 @@ class ShadowMutationObserver {
 
     this.#options = {};
 
-    ShadowMutationObserver.#shadowObservers.delete(this);
+    this.#listeners?.delete(this.#onAttachShadow);
+    this.#listeners = null;
 
     for (const shadowRoot of this.#subObservers.keys()) {
       this.#removeSubObserver(shadowRoot);
@@ -193,8 +200,9 @@ class ShadowMutationObserver {
       return;
     }
 
-    ShadowMutationObserver.#overrideAttachShadow(win);
-    ShadowMutationObserver.#shadowObservers.add(this);
+    this.#listeners?.delete(this.#onAttachShadow);
+    this.#listeners = ShadowMutationObserver.#overrideAttachShadow(win);
+    this.#listeners?.add(this.#onAttachShadow);
 
     this.#root = target;
     this.#options = options;

@@ -139,6 +139,76 @@ test("should detect mutations inside a shadow root attached after observe()", as
   expect(result).toBe(true);
 });
 
+test("copies of the module each see shadow roots attached after observe()", async ({
+  page,
+}) => {
+  await page.setContent(`<div id="root"><div id="future-host"></div></div>`);
+
+  const seen = await page.evaluate(async () => {
+    // Standalone bundles each inline their own copy; only the first one to
+    // observe patches `attachShadow`.
+    const copies = [
+      await import("/src/shadow-utils/mutation-observer.js?copy=1"),
+      await import("/src/shadow-utils/mutation-observer.js?copy=2"),
+    ];
+    const root = document.getElementById("root");
+    const seen = copies.map(() => []);
+    copies.forEach(({ createMutationObserver }, i) => {
+      createMutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            seen[i].push(node.id);
+          }
+        }
+      }).observe(root, { childList: true, subtree: true });
+    });
+
+    // A closed root cannot be found by walking the tree later.
+    const shadowRoot = document
+      .getElementById("future-host")
+      .attachShadow({ mode: "closed" });
+    const child = document.createElement("div");
+    child.id = "dynamic-shadow-child";
+    shadowRoot.appendChild(child);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return seen;
+  });
+
+  expect(seen).toEqual([["dynamic-shadow-child"], ["dynamic-shadow-child"]]);
+});
+
+test("keeps a legacy attachShadow patch without shared listeners", async ({
+  page,
+}) => {
+  await page.setContent(`<div id="root"><div id="future-host"></div></div>`);
+
+  const result = await page.evaluate(async () => {
+    // An older bundle's patch, which exposes no listeners to share.
+    const original = Element.prototype.attachShadow;
+    let calls = 0;
+    const legacy = function (options) {
+      calls++;
+      return original.call(this, options);
+    };
+    legacy.__origAttachShadow = original;
+    Element.prototype.attachShadow = legacy;
+
+    const { createMutationObserver } = await import(
+      "/src/shadow-utils/mutation-observer.js"
+    );
+    const observer = createMutationObserver(() => {});
+    observer.observe(document.getElementById("root"), {
+      childList: true,
+      subtree: true,
+    });
+    document.getElementById("future-host").attachShadow({ mode: "open" });
+    observer.disconnect();
+    return [Element.prototype.attachShadow === legacy, calls];
+  });
+
+  expect(result).toEqual([true, 1]);
+});
+
 test("should detect mutations inside nested shadow roots", async ({ page }) => {
   await page.setContent(`
       <div id="root">

@@ -1298,6 +1298,63 @@ test.describe("stable and unstable V2 entrypoints on one page", () => {
     await expect(page.getByTestId("two")).toBeFocused();
   });
 
+  test("standalone V2 bundle finds a shadow root attached in a toolbar it created after taking over V1 @shadow", async ({
+    page,
+  }, { project }) => {
+    test.skip(project.name !== "chromium", "Loads fixed bundles once");
+    await polyfillWith(page, "", [], { native: false });
+    const createdByV2 = await page.evaluate(async () => {
+      // Each standalone bundle has its own copy of the shadow-aware
+      // observer; V1's is the one that patches `attachShadow`.
+      for (const specifier of [
+        "/build/index.min.mjs",
+        "/build/unstable-v2.min.mjs",
+      ]) {
+        (await import(specifier)).polyfillBodyAndObserve();
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      // No light-DOM items: every item arrives in the shadow root below.
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<div focusgroup="toolbar" data-testid="toolbar"><span data-testid="host"></span></div>`,
+      );
+      // V2's body observer reserves it, then creates it in a frame.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const { FocusGroup } = await import("/build/unstable-v2.min.mjs");
+      return (
+        globalThis.__FOCUSGROUP_POLYFILL__.m.get(
+          document.querySelector('[data-testid="toolbar"]'),
+        ) instanceof FocusGroup
+      );
+    });
+    expect(createdByV2).toBe(true);
+    // Only V1's patched `attachShadow` sees this root attached.
+    await page.evaluate(() => {
+      const host = document.querySelector('[data-testid="host"]');
+      const root = host.attachShadow({ mode: "open" });
+      root.append(
+        ...["A", "B"].map((label) => {
+          const button = document.createElement("button");
+          button.dataset.testid = label.toLowerCase();
+          button.textContent = label;
+          return button;
+        }),
+      );
+    });
+    await expect(page.getByTestId("b")).toHaveAttribute("tabindex", "-1");
+    await page.getByTestId("a").focus();
+    expect(
+      await page.evaluate(
+        () =>
+          document.querySelector('[data-testid="host"]').shadowRoot
+            .activeElement?.dataset.testid,
+      ),
+    ).toBe("a");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("b")).toBeFocused();
+  });
+
   for (const pending of [false, true]) {
     test(`V2 retires a ${pending ? "pending" : "live"} V1 toolbar it hands to native V2 support`, async ({
       page,
@@ -1472,6 +1529,145 @@ test.describe("stable and unstable V2 entrypoints on one page", () => {
       await expect(page.getByTestId("fresh")).not.toHaveAttribute("role");
     });
   }
+
+  /**
+   * Asserts that `owner` is not polyfilled: no role, its items keep their
+   * `tabindex`, and no polyfill listener intercepts arrow keys.
+   *
+   * @param {import('@playwright/test').Page} page
+   * @param {import('@playwright/test').FullProject} project
+   */
+  async function expectUnmanagedOwner(page, project) {
+    expect(await groupKind(page, project, "owner")).toBe("");
+    await expect(page.getByTestId("owner")).not.toHaveAttribute("role");
+    for (const id of ["one", "two"]) {
+      await expect(page.getByTestId(id)).not.toHaveAttribute("data-fg-item");
+      await expect(page.getByTestId(id)).not.toHaveAttribute("tabindex");
+    }
+    // A synthetic key has no native default action, so only a polyfill
+    // listener could cancel it.
+    expect(
+      await page.getByTestId("one").evaluate((el) => {
+        el.focus();
+        const evt = new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        });
+        el.dispatchEvent(evt);
+        return evt.defaultPrevented;
+      }),
+    ).toBe(false);
+  }
+
+  /**
+   * Asserts that the stable entrypoint polyfills `owner` as a toolbar.
+   *
+   * @param {import('@playwright/test').Page} page
+   * @param {import('@playwright/test').FullProject} project
+   */
+  async function expectV1Toolbar(page, project) {
+    expect(await groupKind(page, project, "owner")).toBe("v1");
+    await expect(page.getByTestId("owner")).toHaveAttribute("role", "toolbar");
+    await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "-1");
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("two")).toBeFocused();
+  }
+
+  test("V1 polyfill() leaves an owner V2 handed to native V2 support while its changed markup still needs V2", async ({
+    page,
+  }, { project }) => {
+    const v1 = buildSpecifier(project);
+    await polyfillWith(
+      page,
+      `<div focusgroup="feed toolbar" data-testid="owner">
+        <button data-testid="one">One</button><button data-testid="two">Two</button>
+      </div>`,
+      [],
+      { supports: ["feed", "itemcontrols"], allowNativeV2: true },
+    );
+    await page.evaluate(
+      async ({ v1, v2 }) => {
+        const stable = await import(v1);
+        const unstable = await import(v2);
+        const owner = document.querySelector('[data-testid="owner"]');
+        // V1 polyfills a fallback `toolbar`, which V2 retires.
+        stable.polyfill(owner);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        unstable.polyfill(owner);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        // Native V2 support still handles the changed markup, though no
+        // `polyfill()` observes it changing.
+        owner.setAttribute("focusgroup", "feed toolbar nomemory");
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        stable.polyfill(owner);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      },
+      { v1, v2: buildSpecifier(project, { unstableV2: true }) },
+    );
+    await frame(page);
+    await expectUnmanagedOwner(page, project);
+    // Once it no longer uses V2 features, V1 polyfills it again.
+    await page.evaluate(async (v1) => {
+      const owner = document.querySelector('[data-testid="owner"]');
+      owner.setAttribute("focusgroup", "toolbar");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      (await import(v1)).polyfill(owner);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }, v1);
+    await frame(page);
+    await expectV1Toolbar(page, project);
+  });
+
+  test("V2 leaves a pending V1 owner it handed to native V2 support to later polyfill() calls", async ({
+    page,
+  }, { project }) => {
+    const v1 = buildSpecifier(project);
+    await polyfillWith(
+      page,
+      `<div focusgroup="feed toolbar" data-testid="owner">
+        <button data-testid="one">One</button><button data-testid="two">Two</button>
+      </div>`,
+      [],
+      { supports: ["feed", "itemcontrols"], allowNativeV2: true },
+    );
+    await page.evaluate(
+      async ({ v1, v2 }) => {
+        const stable = await import(v1);
+        const unstable = await import(v2);
+        const owner = document.querySelector('[data-testid="owner"]');
+        // V1 reserves a fallback `toolbar`; V2 retires it before its frame.
+        stable.polyfill(owner);
+        unstable.polyfill(owner);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        // No `polyfill()` observes it changing.
+        owner.setAttribute("focusgroup", "feed");
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      },
+      { v1, v2: buildSpecifier(project, { unstableV2: true }) },
+    );
+    await frame(page);
+    await expectUnmanagedOwner(page, project);
+    await page.evaluate(async () => {
+      document
+        .querySelector('[data-testid="owner"]')
+        .setAttribute("focusgroup", "toolbar");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    await frame(page);
+    await expectUnmanagedOwner(page, project);
+    await page.evaluate(async (v1) => {
+      (await import(v1)).polyfill(
+        document.querySelector('[data-testid="owner"]'),
+      );
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }, v1);
+    await frame(page);
+    await expectV1Toolbar(page, project);
+  });
 
   test("V1 polyfill() claims an owner V2 handed to native V2 support in the task its markup changes", async ({
     page,

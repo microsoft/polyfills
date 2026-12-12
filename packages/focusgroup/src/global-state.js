@@ -37,11 +37,12 @@
 //      created a FocusGroup in `m`, or reserved an owner in `m` (keyed by
 //      the owner until created). Legacy bundles' have none. A higher level
 //      takes over lower ones.
-//   n: WeakMap<HTMLElement, string> — the `focusgroup` attribute value a
-//      higher level handed to native support, so lower levels do not
-//      polyfill a fallback behavior for that unchanged markup.
+//   n: WeakMap<HTMLElement, (owner: HTMLElement) => boolean> — the higher
+//      level's live native-deferral predicate for an owner it handed to
+//      native support, so lower levels re-evaluate its current markup rather
+//      than a stale copy before polyfilling a fallback behavior for it.
 /**
- * @type {{ o: Set<MutationObserver>, p?: Set<import("./observable-item-collection.js").ObservableItemCollection>, m?: Map<HTMLElement, *>, g?: MutationObserver, r?: MutationObserver, h?: WeakMap<object, (entries: MutationRecord[]) => void>, a?: {g?: MutationObserver, r?: MutationObserver}, s?: Set<WeakRef<HTMLElement>>, b: boolean, c?: Map<HTMLElement, *>, d?: WeakMap<Element, import("./focusgroup.js").FocusGroup>, k?: WeakMap<object, *>, w?: {depth: number, roots: WeakMap<Element, Set<import("./observable-item-collection.js").ObservableItemCollection>>, unindexed: import("./observable-item-collection.js").ObservableItemCollection[]}, v?: WeakMap<object, number>, n?: WeakMap<HTMLElement, string> }}
+ * @type {{ o: Set<MutationObserver>, p?: Set<import("./observable-item-collection.js").ObservableItemCollection>, m?: Map<HTMLElement, *>, g?: MutationObserver, r?: MutationObserver, h?: WeakMap<object, (entries: MutationRecord[]) => void>, a?: {g?: MutationObserver, r?: MutationObserver}, s?: Set<WeakRef<HTMLElement>>, b: boolean, c?: Map<HTMLElement, *>, d?: WeakMap<Element, import("./focusgroup.js").FocusGroup>, k?: WeakMap<object, *>, w?: {depth: number, roots: WeakMap<Element, Set<import("./observable-item-collection.js").ObservableItemCollection>>, unindexed: import("./observable-item-collection.js").ObservableItemCollection[]}, v?: WeakMap<object, number>, n?: WeakMap<HTMLElement, (owner: HTMLElement) => boolean> }}
  * @global
  */
 globalThis.__FOCUSGROUP_POLYFILL__ ??= {

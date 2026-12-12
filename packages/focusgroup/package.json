@@ -90,7 +90,7 @@
   "size-limit": [
     {
       "path": "build/index.min.mjs",
-      "limit": "9 kB",
+      "limit": "9.05 kB",
       "gzip": true
     },
     {
@@ -108,12 +108,12 @@
     },
     {
       "path": "build/unstable-v2.min.mjs",
-      "limit": "12.55 kB",
+      "limit": "12.6 kB",
       "gzip": true
     },
     {
       "path": "build/unstable-v2.min.mjs",
-      "limit": "11.4 kB"
+      "limit": "11.45 kB"
     },
     {
       "path": "build/unstable-v2-shadowless.min.mjs",
