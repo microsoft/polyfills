@@ -114,8 +114,8 @@ export class FocusGroup {
 
   /**
    * Whether a given definition has no known behavior. Inert owners neither
-   * navigate nor move tab stops; an instance without a definition is not
-   * inert.
+   * navigate nor move tab stops; an instance without a definition, or with
+   * one that only sets modifiers (no `behavior` key), is not inert.
    * @type {boolean}
    */
   #inert = false;
@@ -204,12 +204,13 @@ export class FocusGroup {
 
   /**
    * Optional hook injected via `options.onNativeTakeover`, called with the
-   * owner element when `update()` tears this instance down because the
-   * owner's behavior changed to one the browser now natively supports (see
-   * `update()`). Lets the caller (`polyfill.js`) remove the owner from its
-   * tracking map so a later behavior change back to a polyfilled behavior
-   * re-activates polyfilling instead of being silently ignored.
-   * @type {((owner: HTMLElement) => void) | undefined}
+   * owner element and the item this instance remembered when `update()`
+   * tears this instance down because the owner's behavior changed to one the
+   * browser now natively supports (see `update()`). Lets the caller
+   * (`polyfill.js`) remove the owner from its tracking map so a later
+   * behavior change back to a polyfilled behavior re-activates polyfilling
+   * instead of being silently ignored.
+   * @type {((owner: HTMLElement, remembered: HTMLElement|null) => void) | undefined}
    */
   #onNativeTakeover;
 
@@ -365,7 +366,9 @@ export class FocusGroup {
         const owner = this.#owner;
         this.#undecorateItems();
         this.disconnect();
-        this.#onNativeTakeover?.(owner);
+        // Teardown leaves `#current` intact: hand over the item the `state.k`
+        // getter would have yielded to a higher level claiming the owner.
+        this.#onNativeTakeover?.(owner, this.#current);
         return;
       }
 
@@ -399,9 +402,9 @@ export class FocusGroup {
   #updateDefinition(def) {
     this.#definition = def ?? {};
     this.#behavior = def?.behavior ?? null;
+    // Parsed markup always carries `behavior` (`null` when unrecognized).
     this.#inert =
-      def !== undefined &&
-      (!this.#behavior || this.#behavior === BehaviorToken.NONE);
+      def?.behavior === null || this.#behavior === BehaviorToken.NONE;
     this.#memory = def?.memory ?? true;
     if (!this.#memory) {
       this.#current = null;

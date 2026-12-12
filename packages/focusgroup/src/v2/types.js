@@ -67,7 +67,7 @@
  * @property {(element: HTMLElement, behavior: V2BehaviorToken|null, valid?: boolean) => void} [decorateOwner]
  * @property {(element: HTMLElement, behavior: V2BehaviorToken|null) => void} [decorateItem]
  * @property {(definition: V2FocusGroupDefinition) => FocusGroupItemCollection} [createItems]
- * @property {(owner: HTMLElement) => void} [onNativeTakeover]
+ * @property {(owner: HTMLElement, remembered: HTMLElement|null) => void} [onNativeTakeover]
  */
 
 /**

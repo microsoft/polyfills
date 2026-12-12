@@ -104,25 +104,25 @@
     },
     {
       "path": "build/index-shadowless.min.mjs",
-      "limit": "6.25 kB"
+      "limit": "6.35 kB"
     },
     {
       "path": "build/unstable-v2.min.mjs",
-      "limit": "12.5 kB",
+      "limit": "12.55 kB",
       "gzip": true
     },
     {
       "path": "build/unstable-v2.min.mjs",
-      "limit": "11.25 kB"
+      "limit": "11.4 kB"
     },
     {
       "path": "build/unstable-v2-shadowless.min.mjs",
-      "limit": "10.5 kB",
+      "limit": "10.55 kB",
       "gzip": true
     },
     {
       "path": "build/unstable-v2-shadowless.min.mjs",
-      "limit": "9.5 kB"
+      "limit": "9.6 kB"
     }
   ],
   "bugs": {

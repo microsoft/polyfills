@@ -22,7 +22,7 @@ import { hasDocument } from "./utils.js";
  *   observers and, where `upgrades()` says so, the owners of a lower one.
  * @property {(owner: HTMLElement) => FocusGroupDefinition} parse
  * @property {(definition: FocusGroupDefinition) => boolean} deferToNative
- * @property {(owner: HTMLElement, definition: FocusGroupDefinition, onNativeTakeover: (owner: HTMLElement) => void) => FocusGroup} create
+ * @property {(owner: HTMLElement, definition: FocusGroupDefinition, onNativeTakeover: (owner: HTMLElement, remembered: HTMLElement|null) => void) => FocusGroup} create
  * @property {(owner: HTMLElement) => boolean} [upgrades] - Whether an owner
  *   a lower level polyfilled (or reserved) needs this entrypoint instead.
  */
@@ -45,51 +45,107 @@ export function createPolyfill({
   /** @type {WeakMap<object, number>} */
   let levels;
 
+  /** @type {WeakMap<HTMLElement, string>} */
+  let nativeMarkup;
+
   /** @type {HTMLElement[]} */
   let initQueue = [];
   let initScheduled = false;
 
+  // Records the markup this entrypoint handed to native support where a
+  // lower one would polyfill a fallback behavior for it instead.
+  /** @param {HTMLElement} element */
+  const deferNative = (element) =>
+    upgrades?.(element) &&
+    nativeMarkup.set(element, element.getAttribute("focusgroup"));
+
   if (hasDocument() && typeof MutationObserver !== "undefined") {
     elementPolyfillMap = state.m ??= new Map();
     levels = state.v ??= new WeakMap();
+    nativeMarkup = state.n ??= new WeakMap();
+
+    /** @type {WeakMap<object, (entries: MutationRecord[]) => void>} */
+    let handlers;
+    /** @type {{g?: MutationObserver, r?: MutationObserver}} */
+    let aux;
+    handlers = state.h ??= new WeakMap();
+    aux = state.a ??= {};
+    // Whether an observer exists that this entrypoint must not take over.
+    // Coalesce: the minifier may rewrite a negated comparison as its inverse.
+    /** @param {*} observer */
+    const kept = (observer) =>
+      observer && (levels.get(observer) ?? level) >= level;
 
     // A superset entrypoint takes over the observers a lower one installed,
-    // so added and restored owners get its behaviors. Legacy bundles'
-    // observers have no level and are kept. A shadowless build's plain
-    // `MutationObserver` runs alongside, rather than replaces, one that also
-    // observes shadow roots, which a later full build can still take over.
+    // so added and restored owners get its behaviors. It takes one that
+    // observes the same trees over in place: that keeps the records it
+    // queued and the shadow roots it found (closed ones cannot be found
+    // again, and only its own bundle's `attachShadow` reports new ones).
+    // It replaces a shadowless one, replaying its records. A shadowless
+    // build's plain `MutationObserver` runs alongside (in `a`), rather than
+    // replaces, one that also observes shadow roots, until a full build takes
+    // that one over and retires it. Legacy bundles' observers have no level
+    // and are kept.
     /**
      * @param {"r"|"g"} key
-     * @param {MutationObserver} observer
+     * @param {(entries: MutationRecord[]) => void} handler
+     * @param {MutationObserverInit} options
      */
-    const install = (key, observer) => {
+    const install = (key, handler, options) => {
+      if (kept(state[key])) {
+        return;
+      }
+      const observer = createMutationObserver((entries) =>
+        handlers.get(observer)(entries),
+      );
+      const shadowless = observer instanceof MutationObserver;
+      const slot =
+        shadowless && state[key] && !(state[key] instanceof MutationObserver)
+          ? aux
+          : state;
+      let current = slot[key];
+      if (kept(current)) {
+        return;
+      }
       if (
-        !(
-          state[key] &&
-          !(state[key] instanceof MutationObserver) &&
-          observer instanceof MutationObserver
-        )
+        !handlers.has(current) ||
+        current instanceof MutationObserver !== shadowless
       ) {
-        state[key]?.disconnect();
-        state[key] = observer;
-        levels.set(observer, level);
+        const pending = current?.takeRecords();
+        current?.disconnect();
+        observer.observe(document.body, options);
+        slot[key] = current = observer;
+        // Delivered after this task, as the replaced observer would have:
+        // an owner removed and reinserted meanwhile is not swept. Whichever
+        // level then handles this observer handles them.
+        if (pending?.length) {
+          queueMicrotask(() => handlers.get(observer)(pending));
+        }
+      }
+      handlers.set(current, handler);
+      levels.set(current, level);
+      if (!shadowless && !(levels.get(aux[key]) > level)) {
+        // It only saw what the observer just taken over also did.
+        aux[key]?.disconnect();
+        delete aux[key];
       }
     };
 
+    // Owners torn down while detached. Detached DOM is often reinserted
+    // later (cached tabs, `<KeepAlive>`, virtualized lists), and
+    // `polyfill()` alone does not observe additions, so reinstate exactly
+    // these owners when they return. Weak references let permanently
+    // removed subtrees be collected. Shared, so an entrypoint taking over
+    // `r` restores owners swept before it did.
+    state.s ??= new Set();
+    /** @type {Set<WeakRef<HTMLElement>>} */
+    const swept = state.s;
     // Legacy bundles may already own `g`; install the current removal
     // protocol independently so their containment-based cleanup cannot
     // suppress it.
-    if (!state.r || levels.get(state.r) < level) {
-      // Owners torn down while detached. Detached DOM is often reinserted
-      // later (cached tabs, `<KeepAlive>`, virtualized lists), and
-      // `polyfill()` alone does not observe additions, so reinstate exactly
-      // these owners when they return. Weak references let permanently
-      // removed subtrees be collected. Shared, so an entrypoint taking over
-      // `r` restores owners swept before it did.
-      state.s ??= new Set();
-      /** @type {Set<WeakRef<HTMLElement>>} */
-      const swept = state.s;
-      const removalObserver = createMutationObserver((entries) => {
+    install(
+      "r",
+      (entries) => {
         if (entries.some((entry) => entry.removedNodes.length)) {
           for (const [owner, group] of elementPolyfillMap) {
             if (!owner.isConnected) {
@@ -132,20 +188,20 @@ export function createPolyfill({
         }
         restored.sort((a, b) => depths.get(a) - depths.get(b));
         queueOwners(restored);
-      });
-      removalObserver.observe(document.body, {
+      },
+      {
         childList: true,
         subtree: true,
-      });
-      install("r", removalObserver);
-    }
-    if (!state.g || levels.get(state.g) < level) {
-      // Observe shadow trees too: custom elements commonly render their
-      // `focusgroup` element into a shadow root *after* the polyfill is
-      // installed (e.g. Lit renders in a microtask following the upgrade),
-      // and a plain `MutationObserver` never sees those additions. The
-      // shadowless build swaps this for a plain `MutationObserver`.
-      const observer = createMutationObserver((entries) => {
+      },
+    );
+    // Observe shadow trees too: custom elements commonly render their
+    // `focusgroup` element into a shadow root *after* the polyfill is
+    // installed (e.g. Lit renders in a microtask following the upgrade), and
+    // a plain `MutationObserver` never sees those additions. The shadowless
+    // build swaps this for a plain `MutationObserver`.
+    install(
+      "g",
+      (entries) => {
         for (const entry of entries) {
           const target = /** @type {HTMLElement} */ (entry.target);
           if (entry.type === "attributes") {
@@ -171,15 +227,14 @@ export function createPolyfill({
             }
           }
         }
-      });
-      observer.observe(document.body, {
+      },
+      {
         attributes: true,
         attributeFilter: ["focusgroup"],
         childList: true,
         subtree: true,
-      });
-      install("g", observer);
-    }
+      },
+    );
   }
 
   /**
@@ -229,16 +284,30 @@ export function createPolyfill({
       }
 
       // A lower level's instance (or pending reservation, keyed by its
-      // owner) is replaced when the owner needs this entrypoint.
+      // owner) is replaced when the owner needs this entrypoint. The stable
+      // one, which upgrades none, leaves the unchanged markup a higher level
+      // handed to native support.
       const group = elementPolyfillMap.get(element);
       if (
-        elementPolyfillMap.has(element) &&
-        !(levels.get(group ?? element) < level && upgrades?.(element))
+        elementPolyfillMap.has(element)
+          ? !(levels.get(group ?? element) < level && upgrades?.(element))
+          : !upgrades &&
+            nativeMarkup.get(element) === element.getAttribute("focusgroup")
       ) {
         continue;
       }
 
       if (deferToNative(parse(element))) {
+        // A lower level's owner (or reservation) this entrypoint leaves to
+        // native support is retired like one of its own. Native support
+        // keeps no remembered item, even one a lower level's native takeover
+        // kept for a claim...
+        if (elementPolyfillMap.delete(element) && group) {
+          replaced.push(group);
+        }
+        state.k?.delete(element);
+        // ...and lower levels leave its markup alone.
+        deferNative(element);
         continue;
       }
 
@@ -256,6 +325,8 @@ export function createPolyfill({
       // FocusGroup before the rAF callback below installs the real instance.
       elementPolyfillMap.set(element, null);
       levels.set(element, level);
+      // A native handoff of other markup no longer holds.
+      nativeMarkup.delete(element);
       pending.push(element);
     }
     if (replaced.length) {
@@ -336,12 +407,29 @@ export function createPolyfill({
     if (deferToNative(definition)) {
       state.k?.delete(element);
       elementPolyfillMap.delete(element);
+      // Its markup changed before its frame.
+      deferNative(element);
       return null;
     }
-    const fg = create(element, definition, (owner) => {
+    const fg = create(element, definition, (owner, remembered) => {
       elementPolyfillMap.delete(owner);
-      // A higher level's observer may still need to take the owner over.
+      deferNative(owner);
+      // A higher level's observer may still need to take the owner over,
+      // starting from the item this instance remembered. Native support,
+      // or this level polyfilling the owner again, keeps none.
       levels.set(owner, level);
+      if (remembered) {
+        state.k.set(owner, remembered);
+        // By now such an observer has claimed it, or none will. A higher
+        // level's native handoff is no claim (coalesced: see `kept`).
+        queueMicrotask(
+          () =>
+            (elementPolyfillMap.has(owner) &&
+              (levels.get(elementPolyfillMap.get(owner) ?? owner) ?? 0) >
+                level) ||
+            state.k.delete(owner),
+        );
+      }
     });
     elementPolyfillMap.set(element, fg);
     levels.set(fg, level);

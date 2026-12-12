@@ -31,8 +31,9 @@
  *   token, or `null` when undecorating.
  * @property {(definition: FocusGroupDefinition) => FocusGroupItemCollection} [createItems] -
  *   Optional factory used when the focusgroup behavior changes.
- * @property {(owner: HTMLElement) => void} [onNativeTakeover] -
- *   Optional notification after this instance defers to native support.
+ * @property {(owner: HTMLElement, remembered: HTMLElement|null) => void} [onNativeTakeover] -
+ *   Optional notification after this instance defers to native support, with
+ *   the item it remembered.
  */
 
 /**
