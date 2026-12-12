@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPage, test } from "./utils.js";
 
 const items = `
   <div tabindex="0" data-testid="one">One
@@ -113,8 +112,8 @@ for (const late of [false, true]) {
         {
           markup: toolbar,
           specifier: project.name.endsWith("Shadowless")
-            ? "/build/index-shadowless.mjs"
-            : "/build/index.mjs",
+            ? "/build/unstable-v2-shadowless.mjs"
+            : "/build/unstable-v2.mjs",
         },
       );
     }

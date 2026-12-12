@@ -31,8 +31,9 @@
  *   token, or `null` when undecorating.
  * @property {(definition: FocusGroupDefinition) => FocusGroupItemCollection} [createItems] -
  *   Optional factory used when the focusgroup behavior changes.
- * @property {(owner: HTMLElement) => void} [onNativeTakeover] -
- *   Optional notification after this instance defers to native support.
+ * @property {(owner: HTMLElement, remembered: HTMLElement|null) => void} [onNativeTakeover] -
+ *   Optional notification after this instance defers to native support, with
+ *   the item it remembered.
  */
 
 /**
@@ -159,17 +160,6 @@
  *   `tabindex=0` so its segment stays tab-reachable. Collections without
  *   segment support omit this; `FocusGroup` then defaults to single-roving-stop
  *   behavior.
- *
- * @property {(node: Element) => (HTMLElement | null)} [itemForNode]
- *   Optional V2 hook resolving an associated nested node to its owned item.
- *   For grids this maps a node inside a cell to that cell's target.
- *
- * @property {{items: () => Iterable<{element: HTMLElement, item: HTMLElement}>, itemForNode: (node: Element) => (HTMLElement|null)}} [controls]
- *   Optional itemcontrols discovery and association. `items()` supplies
- *   sequentially eligible controls and their owned item boundaries;
- *   `itemForNode()` also resolves pointer/script focus on ineligible controls.
- *   The built-in collections discover these from the DOM. Applications can
- *   supply them from their model without importing DOM discovery code.
  *
  * @property {boolean} [valid] Post-decoration structural validity, passed to
  *   the owner-decoration hook after every rebuild.

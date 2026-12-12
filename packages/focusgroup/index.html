@@ -86,6 +86,11 @@
     }
   }
 
+  .unstable-v2-note {
+    border-inline-start: 0.25rem solid light-dark(#b45309, #f59e0b);
+    padding-inline-start: 0.75rem;
+  }
+
   aside {
     background-color: light-dark(#eee, #222);
     border-radius: 0.5rem;
@@ -394,7 +399,16 @@
 
 <hr>
 
-<h2>Native table grid</h2>
+<h2 id="unstable-v2">Unstable V2 features (opt-in)</h2>
+<p class="unstable-v2-note">
+  The examples below use Focusgroup V2 features (<code>grid</code>, <code>feed</code>,
+  <code>itemcontrols</code>, <code>noitemcontrols</code>). V2 is still a proposal, so the
+  stable <code>@microsoft/focusgroup-polyfill</code> entrypoint ignores it. This page loads
+  the opt-in <code>@microsoft/focusgroup-polyfill/unstable-v2</code> entrypoint, which also
+  covers every V1 example above. Its V2 behavior may change in a minor release.
+</p>
+
+<h2>Native table grid (unstable V2)</h2>
 <table class="grid-demo" focusgroup="grid rowwrap">
   <tbody>
     <tr><td tabindex="0">A1 <button focusgroup="none">A1 action</button></td><td tabindex="0">A2</td><td tabindex="0">A3</td></tr>
@@ -405,7 +419,7 @@
 
 <hr>
 
-<h2>Manual grid with flow</h2>
+<h2>Manual grid with flow (unstable V2)</h2>
 <div class="grid-demo" focusgroup="grid manual flow">
   <div focusgrouprow>
     <button>A1</button><button>A2</button><button>A3</button>
@@ -420,7 +434,7 @@
 
 <hr>
 
-<h2>Article feed with item controls</h2>
+<h2>Article feed with item controls (unstable V2)</h2>
 <div focusgroup="feed" aria-label="Recent posts">
   <div tabindex="0" aria-label="First post">
     First post <button focusgroup="none">Like first post</button>
@@ -435,7 +449,7 @@
 
 <hr>
 
-<h2>Toolbar with item controls</h2>
+<h2>Toolbar with item controls (unstable V2)</h2>
 <div focusgroup="toolbar itemcontrols" aria-label="Document tools">
   <div tabindex="0" aria-label="Text tools">
     Text <button focusgroup="none">Bold</button>
@@ -450,7 +464,7 @@
 
 <hr>
 
-<h2>Article feed without item controls</h2>
+<h2>Article feed without item controls (unstable V2)</h2>
 <div focusgroup="feed noitemcontrols" aria-label="Posts with always-available actions">
   <div tabindex="0" aria-label="First post without filtering">
     First post <button focusgroup="none">Like first</button>
@@ -462,6 +476,8 @@
   </div>
 </div>
 <p>Up/Down moves between articles. Unlike the default feed, Tab leaves every article's opted-out actions available.</p>
+
+<p class="unstable-v2-note">End of the unstable V2 examples.</p>
 
 <hr>
 
@@ -643,7 +659,10 @@
 <div><button>after</button></div>
 
 <script type="module">
-  import { polyfillBodyAndObserve } from "./src/polyfill.js";
+  // The demo opts into the unstable V2 entrypoint so the grid, feed, and item
+  // controls examples work. It is a superset of the stable V1 entrypoint
+  // (./src/index.js), so every V1 example on this page keeps working too.
+  import { polyfillBodyAndObserve } from "./src/v2/index.js";
 
   polyfillBodyAndObserve();
 </script>

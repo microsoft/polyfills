@@ -4,12 +4,14 @@
   "description": "A polyfill for the focusgroup HTML attribute.",
   "scripts": {
     "dev": "vite",
-    "build": "npm run build:lib && npm run build:lib:min && npm run build:lib:shadowless && npm run build:lib:shadowless-min && npm run build:types",
+    "build": "npm run build:lib && npm run build:lib:min && npm run build:lib:shadowless && npm run build:lib:shadowless-min && npm run build:lib:unstable-v2-min && npm run build:lib:unstable-v2-shadowless-min && npm run build:types",
     "build:app": "vite build",
     "build:lib": "vite build --config vite.config.lib.js",
     "build:lib:min": "npm run build:lib -- --mode minified",
     "build:lib:shadowless": "npm run build:lib -- --mode shadowless",
     "build:lib:shadowless-min": "npm run build:lib -- --mode shadowless-minified",
+    "build:lib:unstable-v2-min": "npm run build:lib -- --mode unstable-v2-minified",
+    "build:lib:unstable-v2-shadowless-min": "npm run build:lib -- --mode unstable-v2-shadowless-minified",
     "build:types": "tsc",
     "test": "playwright test",
     "test:ci": "npm test -- --project=chromium --project=firefox --project=webkit",
@@ -56,6 +58,30 @@
     "./shadowless-unminified": {
       "types": "./build/types/index.d.ts",
       "default": "./build/index-shadowless.mjs"
+    },
+    "./unstable-v2": {
+      "types": "./build/types/v2/index.d.ts",
+      "default": "./build/unstable-v2.mjs"
+    },
+    "./unstable-v2/minified": {
+      "types": "./build/types/v2/index.d.ts",
+      "default": "./build/unstable-v2.min.mjs"
+    },
+    "./unstable-v2/unminified": {
+      "types": "./build/types/v2/index.d.ts",
+      "default": "./build/unstable-v2.mjs"
+    },
+    "./unstable-v2/shadowless": {
+      "types": "./build/types/v2/index.d.ts",
+      "default": "./build/unstable-v2-shadowless.mjs"
+    },
+    "./unstable-v2/shadowless-minified": {
+      "types": "./build/types/v2/index.d.ts",
+      "default": "./build/unstable-v2-shadowless.min.mjs"
+    },
+    "./unstable-v2/shadowless-unminified": {
+      "types": "./build/types/v2/index.d.ts",
+      "default": "./build/unstable-v2-shadowless.mjs"
     }
   },
   "files": [
@@ -64,21 +90,39 @@
   "size-limit": [
     {
       "path": "build/index.min.mjs",
-      "limit": "11.5 kB",
+      "limit": "9.05 kB",
       "gzip": true
     },
     {
       "path": "build/index.min.mjs",
-      "limit": "10.5 kB"
+      "limit": "8.25 kB"
     },
     {
       "path": "build/index-shadowless.min.mjs",
-      "limit": "9.5 kB",
+      "limit": "7 kB",
       "gzip": true
     },
     {
       "path": "build/index-shadowless.min.mjs",
-      "limit": "8.75 kB"
+      "limit": "6.35 kB"
+    },
+    {
+      "path": "build/unstable-v2.min.mjs",
+      "limit": "12.6 kB",
+      "gzip": true
+    },
+    {
+      "path": "build/unstable-v2.min.mjs",
+      "limit": "11.45 kB"
+    },
+    {
+      "path": "build/unstable-v2-shadowless.min.mjs",
+      "limit": "10.55 kB",
+      "gzip": true
+    },
+    {
+      "path": "build/unstable-v2-shadowless.min.mjs",
+      "limit": "9.6 kB"
     }
   ],
   "bugs": {

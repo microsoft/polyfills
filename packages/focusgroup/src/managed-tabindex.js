@@ -35,7 +35,7 @@ export function setItemTabindex(element, value) {
   captureObservers(element);
   if (entry) {
     entry.tabindex = value;
-    apply(element, entry);
+    applyTabindex(element, entry);
   } else {
     writeTabindex(element, value);
   }
@@ -58,39 +58,11 @@ export function adoptControlWrites(records) {
   }
 }
 
-export function setControlActive(element, owner, active) {
-  let entry = controls.get(element);
-  // Rebuilds reapply every control; skip those whose state and DOM value are
-  // already current.
-  if (
-    entry?.owners.get(owner) === active &&
-    element.getAttribute("tabindex") === effectiveTabindex(entry)
-  ) {
-    return;
-  }
-  captureObservers(element);
-  if (!entry) {
-    entry = { tabindex: element.getAttribute("tabindex"), owners: new Map() };
-    controls.set(element, entry);
-  }
-  entry.owners.set(owner, active);
-  apply(element, entry);
-}
-
-export function releaseControl(element, owner) {
-  captureObservers(element);
-  const entry = controls.get(element);
-  if (!entry) {
-    return;
-  }
-  entry.owners.delete(owner);
-  apply(element, entry);
-  if (!entry.owners.size) {
-    controls.delete(element);
-  }
-}
-
-function effectiveTabindex(entry) {
+/**
+ * The tabindex an entry resolves to: `-1` while any owner suppresses it.
+ * @param {{tabindex: string|null, owners: Map<object, boolean>}} entry
+ */
+export function effectiveTabindex(entry) {
   for (const active of entry.owners.values()) {
     if (!active) {
       return "-1";
@@ -99,6 +71,10 @@ function effectiveTabindex(entry) {
   return entry.tabindex;
 }
 
-function apply(element, entry) {
+/**
+ * @param {HTMLElement} element
+ * @param {{tabindex: string|null, owners: Map<object, boolean>}} entry
+ */
+export function applyTabindex(element, entry) {
   writeTabindex(element, effectiveTabindex(entry));
 }

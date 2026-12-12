@@ -1,25 +1,25 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { DatasetName } from "./constants.js";
-import { DOMItemControls } from "./dom-item-controls.js";
-import { ObservableItemCollection } from "./observable-item-collection.js";
-import { authoredTabindex } from "./observer-registry.js";
+import { DatasetName } from "../constants.js";
+import { ObservableItemCollection } from "../observable-item-collection.js";
+import { authoredTabindex } from "../observer-registry.js";
 import {
   createMutationObserver,
   createTreeWalker,
   getClosestElement,
   getParentElement,
-} from "./shadow-utils/index.js";
+} from "../shadow-utils/index.js";
 import {
   checkVisibility,
   generateUniqueId,
-  getGridNavigationDirection,
   hasGenericRole,
   isKeyboardFocusable,
   isKeyConflictElement,
-  parseDefinition,
-} from "./utils.js";
+} from "../utils.js";
+import { DOMItemControls } from "./dom-item-controls.js";
+import { createRenderingFilter } from "./rendering-observer.js";
+import { getGridNavigationDirection, parseV2Definition } from "./utils.js";
 
 function flatChildren(element) {
   return [...(element.shadowRoot?.children ?? element.children)].flatMap(
@@ -67,7 +67,7 @@ export class GridItemCollection {
 
   /**
    * Whether the last `#build()` (via the constructor or `decorate()`)
-   * resolved a valid rectangular, spanless grid topology. `polyfill.js`
+   * resolved a valid rectangular, spanless grid topology. `v2/polyfill.js`
    * gates `role="grid"` inference on this so a malformed grid doesn't get a
    * `grid` role.
    * @returns {boolean}
@@ -520,7 +520,7 @@ export class GridItemCollection {
             record.target === this.#owner &&
             record.attributeName === "focusgroup",
         )
-          ? parseDefinition(this.#owner)
+          ? parseV2Definition(this.#owner)
           : undefined;
         focusGroup.update({ definition, authorTabindexChanges });
       },
@@ -539,12 +539,9 @@ export class GridItemCollection {
           "href",
           "hidden",
           "inert",
-          "class",
-          "style",
           "slot",
           "name",
           "open",
-          "popover",
           "rowspan",
           "colspan",
           "tabindex",
@@ -552,6 +549,9 @@ export class GridItemCollection {
         ],
       },
       createMutationObserver,
+      // Also observes `class`, `style` and `popover`: cell visibility, and so
+      // topology and controls, follows rendering.
+      createRenderingFilter,
     );
   }
   disconnect() {

@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPage, test } from "./utils.js";
 
 for (const behavior of ["feed", "grid manual"]) {
   for (const mutation of ["hidden", "style", "remove", "tabindex"]) {

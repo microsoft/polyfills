@@ -14,50 +14,14 @@ The polyfill follows these principles:
 
 For more information about focusgroup itself, see the [V1 explainer](https://open-ui.org/components/scoped-focusgroup.explainer/) and [V2 explainer](https://open-ui.org/components/focusgroup-v2.explainer/).
 
-The polyfill supports V2 `focusgroup="feed"` for block-axis navigation between
-articles and the `itemcontrols` modifier on other linear behaviors (for example,
-`focusgroup="toolbar itemcontrols"`). `feed` and
-`grid` default to `itemcontrols`; `noitemcontrols` disables either default or
-an explicit modifier. Mark individual controls with `focusgroup="none"`, or
-place a compound control in an independent nested focusgroup. Tab reaches
-controls of the focused item, while inactive items' controls are skipped;
-Shift+Tab enters a group at the item boundary. Script or pointer focus on a
-nested control activates its containing item without making a negative-`tabindex`
-control sequentially focusable.
-Generic feed items infer the `article` role; native button items retain their
-button semantics rather than receiving an invalid `article` role.
+The default entrypoint polyfills the stable Focusgroup V1 behaviors: `toolbar`,
+`tablist`, `radiogroup`, `listbox`, `menu`, `menubar`, and `none`, with the
+`inline`, `block`, `wrap`, `nowrap`, and `nomemory` modifiers.
 
-The polyfill also supports `focusgroup="grid"` for rectangular native tables and
-`focusgroup="grid manual"` for generic markup whose direct-child rows carry
-`focusgrouprow`. Grid movement supports Arrow keys, Home/End, Ctrl+Home/Ctrl+End,
-and the `wrap`, `flow`, `rowwrap`, `rowflow`, `colwrap`, and `colflow` modifiers.
-
-### V2 compatibility
-
-`feed`, `grid`, and `itemcontrols` are based on an early-stage explainer/spec: the
-attribute's shape and behaviors can still change before any browser ships a
-matching implementation. To avoid a compatibility trap where a browser ships
-a native V2 implementation that follows an older iteration of the spec than
-the one your site (and the polyfill) has moved on to, **the polyfill always
-polyfills `feed` and `grid`, even when the browser reports native support**, until
-there's confidence the API has stabilized (e.g. once a browser ships it).
-The same applies to the `itemcontrols` and `noitemcontrols` modifiers on any
-behavior: `focusgroup="toolbar itemcontrols"` is polyfilled even when the
-browser supports both `toolbar` and `itemcontrols`.
-
-When polyfilling one of these owners in a browser that natively supports its
-V1 behavior (for example `toolbar`), the native and polyfilled behaviors both
-see the element. The polyfill handles and cancels the arrow keys it navigates
-with, but this combination has not been verified against a shipping native
-implementation yet.
-
-If you need to exercise a browser's native implementation directly — for
-example, for an origin trial, a demo site, or a test — opt back into deferring
-to it by setting the following flag before the polyfill runs:
-
-```js
-globalThis.__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__ = true;
-```
+Focusgroup V2 features (`feed`, `grid`, and the `itemcontrols` /
+`noitemcontrols` modifiers) are **unstable and opt-in** through a separate
+entrypoint, `@microsoft/focusgroup-polyfill/unstable-v2`. See
+[Unstable V2 features (opt-in)](#unstable-v2-features-opt-in).
 
 ## Usage
 
@@ -102,6 +66,169 @@ polyfillBodyAndObserve();
 ```
 
 The same function also exists in the “shadowless” bundle.
+
+## Unstable V2 features (opt-in)
+
+> [!WARNING]
+> Focusgroup V2 is in the early proposal/explainer stage and has not
+> stabilized. Everything under `@microsoft/focusgroup-polyfill/unstable-v2` is
+> **unstable**: its API, supported tokens, DOM/ARIA behavior, and defaults may
+> change or be removed in a **minor release** without being considered a
+> SemVer breaking change. If you need to control when those changes reach you,
+> pin the package with a patch-level (`~`) range or an exact version.
+
+V2 features are only available from the `unstable-v2` entrypoints:
+
+| Entrypoint | Bundle |
+| --- | --- |
+| `@microsoft/focusgroup-polyfill/unstable-v2` | Shadow DOM support, unminified |
+| `@microsoft/focusgroup-polyfill/unstable-v2/minified` | Shadow DOM support, minified |
+| `@microsoft/focusgroup-polyfill/unstable-v2/unminified` | Shadow DOM support, unminified |
+| `@microsoft/focusgroup-polyfill/unstable-v2/shadowless` | Light DOM only, unminified |
+| `@microsoft/focusgroup-polyfill/unstable-v2/shadowless-minified` | Light DOM only, minified |
+| `@microsoft/focusgroup-polyfill/unstable-v2/shadowless-unminified` | Light DOM only, unminified |
+
+```js
+import {
+  polyfill,
+  polyfillBodyAndObserve,
+} from "@microsoft/focusgroup-polyfill/unstable-v2";
+
+polyfill();
+// or
+polyfillBodyAndObserve();
+```
+
+`/unstable-v2` is a full superset of the stable entrypoint: it polyfills V1
+and V2 owners alike and exports the same `FocusGroup`, `polyfill`,
+`polyfillBodyAndObserve`, and `supportsFocusGroup` names. Applications that
+use V2 only need to import `/unstable-v2`, not both.
+
+The stable entrypoint (`@microsoft/focusgroup-polyfill` and its `/shadowless`,
+`/minified`, and `/unminified` variants) does not include any V2 code. It
+treats V2 tokens like any other unknown token: `feed` and `grid` owners are not
+polyfilled, and `itemcontrols` / `noitemcontrols` are ignored, so
+`focusgroup="toolbar itemcontrols"` behaves as a plain V1 `toolbar`.
+
+Components that import the stable entrypoint and components that import
+`/unstable-v2` can share a page. Both entrypoints use the same page-wide state,
+so each owner is polyfilled once:
+
+- `/unstable-v2` takes over owners that the stable entrypoint already
+  polyfilled when they use V2 features: when its `polyfill()` or
+  `polyfillBodyAndObserve()` reaches them, or when their `focusgroup`
+  attribute changes. The stable entrypoint never downgrades owners
+  polyfilled by `/unstable-v2`.
+- Once loaded, `/unstable-v2` takes over the page-wide observers. After
+  either entrypoint's `polyfillBodyAndObserve()`, newly added owners are
+  polyfilled with V2 support; a later call from the stable entrypoint does not
+  downgrade them.
+
+The unminified entrypoints share their modules, so bundlers deduplicate the
+common V1 core when both entrypoints are imported. The minified entrypoints
+are self-contained bundles.
+
+### Feed and item controls
+
+`focusgroup="feed"` provides block-axis navigation between articles. The
+`itemcontrols` modifier works on other linear behaviors too (for example,
+`focusgroup="toolbar itemcontrols"`). `feed` and `grid` default to
+`itemcontrols`; `noitemcontrols` disables either default or an explicit
+modifier. Mark individual controls with `focusgroup="none"`, or place a
+compound control in an independent nested focusgroup. Tab reaches controls of
+the focused item, while inactive items' controls are skipped; Shift+Tab enters
+a group at the item boundary. Script or pointer focus on a nested control
+activates its containing item without making a negative-`tabindex` control
+sequentially focusable.
+Generic feed items infer the `article` role; native button items retain their
+button semantics rather than receiving an invalid `article` role.
+
+### Grid
+
+`focusgroup="grid"` supports rectangular native tables, and
+`focusgroup="grid manual"` supports generic markup whose direct-child rows carry
+`focusgrouprow`. Grid movement supports Arrow keys, Home/End, Ctrl+Home/Ctrl+End,
+and the `wrap`, `flow`, `rowwrap`, `rowflow`, `colwrap`, and `colflow` modifiers.
+
+### V2 compatibility
+
+`feed`, `grid`, and `itemcontrols` are based on an early-stage explainer/spec: the
+attribute's shape and behaviors can still change before any browser ships a
+matching implementation. To avoid a compatibility trap where a browser ships
+a native V2 implementation that follows an older iteration of the spec than
+the one your site (and the polyfill) has moved on to, **`/unstable-v2` always
+polyfills `feed` and `grid`, even when the browser reports native support**, until
+there's confidence the API has stabilized (e.g. once a browser ships it).
+The same applies to the `itemcontrols` and `noitemcontrols` modifiers on any
+behavior: `focusgroup="toolbar itemcontrols"` is polyfilled even when the
+browser supports both `toolbar` and `itemcontrols`.
+
+When polyfilling one of these owners in a browser that natively supports its
+V1 behavior (for example `toolbar`), the native and polyfilled behaviors both
+see the element. The polyfill handles and cancels the arrow keys it navigates
+with, but this combination has not been verified against a shipping native
+implementation yet.
+
+If you need to exercise a browser's native implementation directly — for
+example, for an origin trial, a demo site, or a test — opt back into deferring
+to it by setting the following flag before the polyfill runs:
+
+```js
+globalThis.__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__ = true;
+```
+
+The stable entrypoint does not read this flag: it defers every owner whose
+behavior the browser supports, and ignores the V2 modifiers.
+
+### V2 `FocusGroup` API
+
+The `FocusGroup` class exported from `/unstable-v2` accepts V2 definitions.
+For the unminified entrypoints that share one core module (the default
+`/unstable-v2` with the stable entrypoint, and `/unstable-v2/shadowless` with
+`/shadowless`), it extends the stable `FocusGroup`, so `instanceof` checks
+against either class work. The standalone `/minified` and
+`/unstable-v2/minified` bundles each embed their own copy of the core class, so
+`instanceof` does not hold across them. For `definition.itemcontrols: true`, supply the optional
+`controls` adapter on your [`FocusGroupItemCollection`](#implementing-a-focusgroupitemcollection):
+
+```js
+import { FocusGroup } from "@microsoft/focusgroup-polyfill/unstable-v2";
+
+itemCollection.controls = {
+  // Sequentially eligible nested controls and their containing item boundaries.
+  items: () => controlEntries, // [{ element: button, item: article }, ...]
+  // Also resolve non-tabbable controls for pointer/script focus and memory.
+  itemForNode: (element) => controlToItem.get(element) ?? null,
+};
+
+new FocusGroup(owner, itemCollection, {
+  definition: { behavior: "feed", axis: "block", itemcontrols: true },
+});
+```
+
+`FocusGroup` applies focus state and filtering to this model; it does not walk
+the DOM to discover controls or parse their enclosing owners. The built-in linear
+and grid collections supply a shared DOM adapter. Custom collections that do not
+use it avoid importing its tree-walking and eligibility code.
+
+When multiple bundle versions coexist, controls inside a nested owner with a
+legacy observer protocol remain unfiltered by enclosing itemcontrols owners.
+Legacy observers cannot distinguish suppression writes from authored tabindex
+changes; preserving their own navigation takes precedence over outer filtering.
+Use the same current bundle version for all owners to get full nested filtering.
+
+The owner-decoration hook runs after each collection rebuild and receives the
+optional `valid` property as its third argument. This keeps inferred grid roles
+in sync with changing topology, not just changes to the behavior definition.
+
+### Migrating when V2 stabilizes
+
+Once V2 stabilizes, its features will graduate into the default entrypoint.
+At that point, remove `/unstable-v2` from your import paths (for example,
+`@microsoft/focusgroup-polyfill/unstable-v2/shadowless` becomes
+`@microsoft/focusgroup-polyfill/shadowless`). Until then, check the
+[CHANGELOG.md](./CHANGELOG.md) when updating, as V2 behavior may change in any
+minor release.
 
 ## Limitations
 
@@ -219,27 +346,8 @@ The package exports a `FocusGroup` class that handles just directional keyboard 
 
 The minimum surface is `items()`, `first()`, `last()`, `next()`, `previous()`, and `contains()`. Optional members add support for segments, mutation observation, and a designated start item. See the per-property JSDoc and a minimal array-backed example in [`src/focusgroup-items.js`](./src/focusgroup-items.js). For a fully featured, class-based reference implementation, see `TreeWalkerItemCollection` in [`src/tree-walker-item-collection.js`](./src/tree-walker-item-collection.js).
 
-For `definition.itemcontrols: true`, supply the optional `controls` adapter:
-
-```js
-itemCollection.controls = {
-  // Sequentially eligible nested controls and their containing item boundaries.
-  items: () => controlEntries, // [{ element: button, item: article }, ...]
-  // Also resolve non-tabbable controls for pointer/script focus and memory.
-  itemForNode: (element) => controlToItem.get(element) ?? null,
-};
-```
-
-`FocusGroup` applies focus state and filtering to this model; it does not walk
-the DOM to discover controls or parse their enclosing owners. The built-in linear
-and grid collections supply a shared DOM adapter. Custom collections that do not
-use it avoid importing its tree-walking and eligibility code.
-
-When multiple bundle versions coexist, controls inside a nested owner with a
-legacy observer protocol remain unfiltered by enclosing itemcontrols owners.
-Legacy observers cannot distinguish suppression writes from authored tabindex
-changes; preserving their own navigation takes precedence over outer filtering.
-Use the same current bundle version for all owners to get full nested filtering.
+For the unstable V2 `itemcontrols` adapter, see
+[V2 `FocusGroup` API](#v2-focusgroup-api).
 
 ### Constructing a `FocusGroup`
 
@@ -297,13 +405,12 @@ focusGroup.update({ authorTabindexChanges: [changedItem] });
 
 If your collection has its own observation (e.g. a `MutationObserver`), it can call `focusGroup.update()` directly — `TreeWalkerItemCollection` does this.
 
-The owner-decoration hook runs after each collection rebuild and receives the
-optional `valid` property as its third argument. This keeps inferred grid roles
-in sync with changing topology, not just changes to the behavior definition.
-
 ## Testing
 
-See [TESTING.md](./TESTING.md) for details on how to test this project.
+See [TESTING.md](./TESTING.md) for details on how to test this project. Unstable
+V2 source code lives in `src/v2/`, and its tests in `v2/` directories under
+`tests/` and `src/polyfill-tests/`; TESTING.md explains how to run the V1 and V2
+tests separately.
 
 ## Contributing
 

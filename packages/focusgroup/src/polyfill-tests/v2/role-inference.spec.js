@@ -1,8 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { test } from "@playwright/test";
-import { expect, setupPage } from "./utils.js";
+import { expect, setupPage, test } from "./utils.js";
 
 test("grid role inference preserves button semantics", async ({ page }, {
   project,
@@ -21,7 +20,17 @@ test("grid role inference preserves button semantics", async ({ page }, {
   // Exercise the shared helper as well as the grid's coordinate decorator.
   await page.getByTestId("button").evaluate(async (el) => {
     const { inferRole } = await import("/build/utils.mjs");
-    inferRole(el, "grid", "child");
+    // Builds from before the `/unstable-v2` split keep it in the stable
+    // constants.
+    const constants = await import("/build/v2/constants.mjs").catch(
+      () => import("/build/constants.mjs"),
+    );
+    inferRole(
+      el,
+      "grid",
+      "child",
+      constants.V2BehaviorMap ?? constants.BehaviorMap,
+    );
   });
   await expect(page.getByTestId("button")).not.toHaveAttribute("role");
   await page.getByTestId("button").focus();

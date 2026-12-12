@@ -1,9 +1,16 @@
-import { existsSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { posix, resolve as resolvePath } from "node:path";
 
 const src = (path) => resolvePath(import.meta.dirname, path);
 
-const entry = src("src/index.js");
+// The stable entrypoint and the opt-in unstable Focusgroup V2 superset. The
+// unminified builds emit both from one module graph so they share modules.
+// Entry chunks are named after their key: `src/v2/index.js` emits
+// `build/unstable-v2.mjs` next to `build/index.mjs`, not `build/v2/index.mjs`.
+const entries = {
+  index: src("src/index.js"),
+  "unstable-v2": src("src/v2/index.js"),
+};
 const shadowlessUtils = src("src/shadow-utils/index-shadowless.js");
 
 /** @returns {import("vite").Plugin} */
@@ -21,8 +28,12 @@ function stripPureAnnotations() {
 }
 
 /**
- * Drop `-shadowless` chunks that don't transitively depend on the shadow-utils
- * shadowless replacement, and rewrite imports to point at the unsuffixed file.
+ * Drop `-shadowless` chunks whose emitted code is identical to the full
+ * build's unsuffixed chunk, and rewrite imports to point at that file. Code
+ * is compared after normalizing `-shadowless` specifiers, so a chunk only
+ * dedupes when every `-shadowless` chunk it imports dedupes too. Constants
+ * such as `SHADOW` are folded at build time: a chunk can differ without
+ * importing anything shadow-specific.
  * @returns {import("vite").Plugin}
  */
 function dedupeShadowlessChunks() {
@@ -30,98 +41,90 @@ function dedupeShadowlessChunks() {
     name: "dedupe-shadowless-chunks",
     generateBundle(_, bundle) {
       const outDir = this.environment?.config?.build?.outDir || "build";
+      const unsuffixed = (spec) => spec.replace(/-shadowless\.mjs$/, ".mjs");
+      const specifiers = /(["'])(\.{1,2}\/[^"']+?-shadowless\.mjs)\1/g;
       const chunks = Object.values(bundle).filter((c) => c.type === "chunk");
-      const byFile = new Map(chunks.map((c) => [c.fileName, c]));
-
-      const isShadowDependent = new Map();
-      const visit = (fileName) => {
-        if (isShadowDependent.has(fileName)) {
-          return isShadowDependent.get(fileName);
-        }
-        isShadowDependent.set(fileName, false);
-        const chunk = byFile.get(fileName);
-        if (!chunk) {
-          return false;
-        }
-        let dependent = false;
-        for (const imp of chunk.imports) {
-          if (imp.startsWith("shadow-utils/")) {
-            dependent = true;
-            break;
-          }
-          if (visit(imp)) {
-            dependent = true;
-            break;
-          }
-        }
-        isShadowDependent.set(fileName, dependent);
-        return dependent;
-      };
-      for (const c of chunks) {
-        visit(c.fileName);
-      }
 
       const renamed = new Set();
       for (const c of chunks) {
-        if (!c.fileName.endsWith("-shadowless.mjs")) {
+        if (
+          !c.fileName.endsWith("-shadowless.mjs") ||
+          c.fileName.startsWith("index-shadowless") ||
+          c.fileName.startsWith("unstable-v2-shadowless")
+        ) {
           continue;
         }
-        if (c.fileName.startsWith("index-shadowless")) {
-          continue;
+        const target = resolvePath(outDir, unsuffixed(c.fileName));
+        if (
+          existsSync(target) &&
+          c.code.replace(
+            specifiers,
+            (_m, q, spec) => q + unsuffixed(spec) + q,
+          ) === readFileSync(target, "utf8")
+        ) {
+          renamed.add(c.fileName);
         }
-        if (isShadowDependent.get(c.fileName)) {
-          continue;
+      }
+      // A chunk importing a `-shadowless` chunk that stays cannot point at
+      // the full build's copy, which imports the full chunk instead.
+      for (let changed = true; changed; ) {
+        changed = false;
+        for (const fileName of renamed) {
+          if (
+            bundle[fileName].imports.some(
+              (imp) => imp.endsWith("-shadowless.mjs") && !renamed.has(imp),
+            )
+          ) {
+            renamed.delete(fileName);
+            changed = true;
+          }
         }
-        const target = c.fileName.replace(/-shadowless\.mjs$/, ".mjs");
-        if (!existsSync(resolvePath(outDir, target))) {
-          continue;
-        }
-        renamed.add(c.fileName);
-        delete bundle[c.fileName];
       }
 
+      for (const fileName of renamed) {
+        delete bundle[fileName];
+      }
       if (renamed.size === 0) {
         return;
       }
-      const replaceRefs = (code) =>
-        code.replace(
-          /(["'])(\.{1,2}\/[^"']+?-shadowless\.mjs)\1/g,
-          (m, q, spec) => {
-            const base = spec.slice(spec.lastIndexOf("/") + 1);
-            for (const r of renamed) {
-              if (r === base || r.endsWith(`/${base}`)) {
-                return `${q}${spec.replace(/-shadowless\.mjs$/, ".mjs")}${q}`;
-              }
-            }
-            return m;
-          },
-        );
+      // Resolve each specifier against its importer: `utils-shadowless.mjs`
+      // and `v2/utils-shadowless.mjs` are different modules.
       for (const c of Object.values(bundle)) {
-        if (c.type === "chunk") {
-          c.code = replaceRefs(c.code);
+        if (c.type !== "chunk") {
+          continue;
         }
+        const dir = posix.dirname(c.fileName);
+        c.code = c.code.replace(specifiers, (m, q, spec) =>
+          renamed.has(posix.join(dir, spec)) ? q + unsuffixed(spec) + q : m,
+        );
       }
     },
   };
 }
 
+/**
+ * Modes: (default) and `shadowless` emit both entrypoints unminified with
+ * shared modules. `minified`, `shadowless-minified`, `unstable-v2-minified`
+ * and `unstable-v2-shadowless-minified` each emit one single-file bundle.
+ */
 export default ({ mode }) => {
   const isShadowless = mode.includes("shadowless");
   const isMinified = mode.includes("minified");
+  const entryName = mode.startsWith("unstable-v2") ? "unstable-v2" : "index";
 
   const variant = isShadowless ? "-shadowless" : "";
   const min = isMinified ? ".min" : "";
 
   return {
     plugins: [
-      ...(mode === "minified" ? [stripPureAnnotations()] : []),
+      ...(isMinified && !isShadowless ? [stripPureAnnotations()] : []),
       ...(isShadowless && !isMinified ? [dedupeShadowlessChunks()] : []),
     ],
     build: {
       lib: {
-        entry,
+        entry: isMinified ? { [entryName]: entries[entryName] } : entries,
         formats: ["es"],
-        fileName: () => `index${variant}${min}.mjs`,
+        fileName: (_, name) => `${name}${variant}${min}.mjs`,
       },
       target: "es2022",
       minify: isMinified ? "terser" : false,
@@ -193,7 +196,7 @@ export default ({ mode }) => {
       alias: isShadowless
         ? [
             {
-              find: /\.\/shadow-utils\/index\.js$/,
+              find: /^(?:\.\.?\/)+shadow-utils\/index\.js$/,
               replacement: shadowlessUtils,
             },
           ]

@@ -1,22 +1,17 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { DatasetName } from "./constants.js";
-import { state } from "./global-state.js";
-import { managedTabindex } from "./item-controls.js";
-import { hasIndexedObserver } from "./observer-registry.js";
+import { DatasetName } from "../constants.js";
+import { state } from "../global-state.js";
+import { managedTabindex } from "../managed-tabindex.js";
+import { hasIndexedObserver } from "../observer-registry.js";
 import {
   createTreeWalker,
   getParentElement,
   nodeContains,
-} from "./shadow-utils/index.js";
-import {
-  checkVisibility,
-  hasNegativeTabIndex,
-  isKeyboardFocusable,
-  isTopLayer,
-  parseDefinition,
-} from "./utils.js";
+} from "../shadow-utils/index.js";
+import { checkVisibility, isKeyboardFocusable } from "../utils.js";
+import { hasNegativeTabIndex, isTopLayer, parseV2Definition } from "./utils.js";
 
 /**
  * @typedef {Object} ControlContext
@@ -44,7 +39,7 @@ export class DOMItemControls {
 
   /**
    * @param {HTMLElement} owner
-   * @param {import("./focusgroup-items.js").FocusGroupItemCollection} items
+   * @param {import("./types.js").FocusGroupItemCollection} items
    */
   constructor(owner, items) {
     this.#owner = owner;
@@ -146,7 +141,7 @@ export class DOMItemControls {
     if (tokens != null) {
       if (tokens.split(/\s+/).includes("none")) {
         optOut = element;
-      } else if (parseDefinition(element).behavior) {
+      } else if (parseV2Definition(element).behavior) {
         nestedOwner = element;
       }
     }

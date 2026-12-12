@@ -1,13 +1,8 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import {
-  BEHAVIOR_TOKENS,
-  BehaviorMap,
-  BehaviorToken,
-  DatasetName,
-} from "./constants.js";
-import { managedTabindex } from "./item-controls.js";
+import { BehaviorMap, BehaviorToken, DatasetName } from "./constants.js";
+import { managedTabindex } from "./managed-tabindex.js";
 import { createTreeWalker, getParentElement } from "./shadow-utils/index.js";
 
 /**
@@ -21,12 +16,10 @@ export function hasDocument() {
 
 /**
  * Whether the current user agent natively supports a focusgroup behavior.
+ * Without a behavior, reports whether `focusgroup` is supported at all
+ * (`document.body.focusGroup`).
  *
- * V2 behaviors (e.g. `grid`) are unconditionally polyfilled — see
- * `shouldPolyfillV2()` below for why — so this only reports native support
- * for the V1 surface (`document.body.focusGroup`).
- *
- * @param {BehaviorToken | "itemcontrols" | "noitemcontrols" | null} [behavior]
+ * @param {BehaviorToken | null} [behavior]
  * @returns {boolean}
  */
 export function supportsFocusGroup(behavior) {
@@ -41,60 +34,14 @@ export function supportsFocusGroup(behavior) {
 }
 
 /**
- * V2 (e.g. `grid`) is still an early-stage, unstable explainer/spec: the
- * shape of the attribute and its behaviors can still change before any
- * browser ships a matching implementation. If the polyfill deferred to a
- * native implementation whenever one exists, sites could get caught in a
- * compatibility trap — a browser could ship a V2 implementation that matches
- * an older iteration of the spec than the one the polyfill (and the site)
- * has moved on to, silently changing behavior underneath the site once the
- * polyfill defers to it.
- *
- * To avoid that, usage of V2 behaviors is unconditionally polyfilled by
- * default, regardless of native support, until there's confidence the API
- * shape has stabilized (e.g. once a browser ships it). Authors can opt back
- * into deferring to a native implementation — e.g. for an origin trial, demo
- * site, or test that needs to exercise the native behavior — by setting
- * `globalThis.__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__` to `true`.
- *
- * The V2 `itemcontrols` and `noitemcontrols` modifiers follow the same rule on
- * any behavior, so `toolbar itemcontrols` and `feed` behave consistently on
- * the same page.
- *
- * @param {FocusGroupDefinition} [definition]
- * @returns {boolean}
- */
-export function shouldPolyfillV2(definition) {
-  const { behavior, itemcontrols, noitemcontrols } = definition ?? {};
-  return (
-    (behavior === BehaviorToken.GRID ||
-      behavior === BehaviorToken.FEED ||
-      !!itemcontrols ||
-      !!noitemcontrols) &&
-    !globalThis?.__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__
-  );
-}
-
-/**
- * Whether an owner should be left to the native implementation: it uses no
- * force-polyfilled V2 surface, its behavior is natively supported, and every
- * modifier that changes its semantics is natively supported too. With native
- * V2 allowed, `noitemcontrols` only matters when the user agent could
- * otherwise apply `itemcontrols`.
+ * Whether an owner should be left to the native implementation because the
+ * user agent supports its behavior.
  *
  * @param {FocusGroupDefinition} [definition]
  * @returns {boolean}
  */
 export function shouldDeferToNative(definition) {
-  const { behavior, itemcontrols, noitemcontrols } = definition ?? {};
-  return (
-    !shouldPolyfillV2(definition) &&
-    supportsFocusGroup(behavior) &&
-    (!itemcontrols || supportsFocusGroup("itemcontrols")) &&
-    (!noitemcontrols ||
-      !supportsFocusGroup("itemcontrols") ||
-      supportsFocusGroup("noitemcontrols"))
-  );
+  return supportsFocusGroup(definition?.behavior);
 }
 
 /**
@@ -103,30 +50,39 @@ export function shouldDeferToNative(definition) {
  * @property {boolean} [wrap]
  * @property {("inline"|"block"|undefined)} [axis]
  * @property {boolean} [memory]
- * @property {boolean} [itemcontrols]
- * @property {boolean} [noitemcontrols]
- * @property {("none"|"wrap"|"flow")} [rowEdge]
- * @property {("none"|"wrap"|"flow")} [colEdge]
- * @property {boolean} [manual]
  */
+
+/**
+ * Splits an element's `focusgroup` attribute into its tokens.
+ *
+ * @param {Element} owner
+ * @returns {string[]}
+ */
+export function tokenize(owner) {
+  return (owner.getAttribute("focusgroup") ?? "").split(/\s+/).filter(Boolean);
+}
 
 /**
  * Parse a `FocusGroupDefinition` from the owner element's `focusgroup`
  * attribute according to the HTML focusgroup spec. Used by `polyfill()` to
  * configure the `FocusGroup` constructor's `options.definition`.
  *
+ * The behavior is the first token that is `none` or a key of `behaviorMap`;
+ * unknown tokens are ignored.
+ *
  * @param {HTMLElement} owner
+ * @param {Record<string, import("./constants.js").Behavior>} [behaviorMap] -
+ *   Supported behaviors and their defaults.
  * @returns {FocusGroupDefinition}
  */
-export function parseDefinition(owner) {
-  const tokens = (owner.getAttribute("focusgroup") ?? "")
-    .split(/\s+/)
-    .filter(Boolean);
+export function parseDefinition(owner, behaviorMap = BehaviorMap) {
+  const tokens = tokenize(owner);
   const behavior =
-    tokens.find((token) => BEHAVIOR_TOKENS.includes(token)) ?? null;
-  const base = BehaviorMap[behavior];
-  const hasItemControls = tokens.includes("itemcontrols");
-  const hasNoItemControls = tokens.includes("noitemcontrols");
+    tokens.find(
+      (token) =>
+        token === BehaviorToken.NONE || Object.hasOwn(behaviorMap, token),
+    ) ?? null;
+  const base = behaviorMap[behavior];
   let wrap = base?.wrap ?? false;
   if (tokens.includes("wrap")) {
     wrap = true;
@@ -143,50 +99,21 @@ export function parseDefinition(owner) {
       : hasInline
         ? "inline"
         : "block";
-  const resolveEdge = (wrapToken, flowToken) => {
-    const hasWrap = tokens.includes(wrapToken) || tokens.includes("wrap");
-    const hasFlow = tokens.includes(flowToken) || tokens.includes("flow");
-    if (tokens.includes("nowrap") || (hasWrap && hasFlow)) {
-      return "none";
-    }
-    return hasWrap ? "wrap" : hasFlow ? "flow" : "none";
-  };
-  const rowEdge = resolveEdge("rowwrap", "rowflow");
-  const colEdge = resolveEdge("colwrap", "colflow");
-  const definition = {
+  return {
     behavior,
     wrap,
     axis,
     memory: !tokens.includes("nomemory"),
-    itemcontrols:
-      !hasNoItemControls && (hasItemControls || (base?.itemControls ?? false)),
-    noitemcontrols: hasNoItemControls,
   };
-  if (behavior === BehaviorToken.GRID) {
-    Object.assign(definition, {
-      manual: tokens.includes("manual"),
-      rowEdge,
-      colEdge,
-    });
-  }
-  return definition;
 }
 
 /**
- * @typedef {(
- *   "grid-start" | "grid-end" | "row-start" | "row-end" |
- *   "inline-forward" | "inline-backward" |
- *   "block-forward" | "block-backward"
- * )} GridNavigationDirection
- */
-
-/**
- * Collects keyboard modifier and writing-direction state shared by linear and
- * grid navigation.
+ * Collects keyboard modifier and writing-direction state for directional
+ * navigation.
  * @param {KeyboardEvent} event
  * @param {HTMLElement} owner
  */
-function getKeyboardNavigationContext(event, owner) {
+export function getKeyboardNavigationContext(event, owner) {
   const { writingMode, direction } = window.getComputedStyle(owner);
   return {
     commandModified: event.ctrlKey || event.metaKey,
@@ -200,9 +127,9 @@ function getKeyboardNavigationContext(event, owner) {
 /**
  * Resolves the logical axis ("inline"/"block") and base direction (forward/
  * backward, before writing-mode/direction reversal) for one of the four
- * arrow keys. Returns `null` for any other key. Shared by
- * `getNavigationDirection()` and `getGridNavigationDirection()` so the
- * writing-mode-aware arrow-key mapping only lives in one place.
+ * arrow keys. Returns `null` for any other key. Shared by every directional
+ * navigation helper so the writing-mode-aware arrow-key mapping only lives in
+ * one place.
  *
  * `group` is the physical key pairing ("row" for Up/Down, "col" for
  * Left/Right) — kept distinct from `axis` because in vertical writing modes
@@ -214,7 +141,7 @@ function getKeyboardNavigationContext(event, owner) {
  * @param {boolean} vertical
  * @returns {{axis: "inline"|"block", group: "row"|"col", forward: boolean}|null}
  */
-function getArrowKeyAxis(key, vertical) {
+export function getArrowKeyAxis(key, vertical) {
   const map = {
     ArrowLeft: {
       axis: vertical ? "block" : "inline",
@@ -250,46 +177,11 @@ function getArrowKeyAxis(key, vertical) {
  * @param {boolean} rtl
  * @returns {boolean}
  */
-function isAxisReversed(group, writingMode, vertical, rtl) {
+export function isAxisReversed(group, writingMode, vertical, rtl) {
   if (group === "col") {
     return vertical ? writingMode.endsWith("-rl") !== rtl : rtl;
   }
   return vertical && rtl;
-}
-
-/**
- * Returns a grid operation for a directional key, accounting for writing mode
- * and direction.
- * @param {KeyboardEvent} event
- * @param {HTMLElement} owner
- * @returns {GridNavigationDirection|null}
- */
-export function getGridNavigationDirection(event, owner) {
-  const { commandModified, optionModified, writingMode, vertical, rtl } =
-    getKeyboardNavigationContext(event, owner);
-  if (commandModified && !optionModified && !(event.ctrlKey && event.metaKey)) {
-    return event.key === "Home"
-      ? "grid-start"
-      : event.key === "End"
-        ? "grid-end"
-        : null;
-  }
-  if (optionModified || event.metaKey) {
-    return null;
-  }
-  if (event.key === "Home") {
-    return "row-start";
-  }
-  if (event.key === "End") {
-    return "row-end";
-  }
-  const action = getArrowKeyAxis(event.key, vertical);
-  if (!action) {
-    return null;
-  }
-  const reversed = isAxisReversed(action.group, writingMode, vertical, rtl);
-  const forward = reversed ? !action.forward : action.forward;
-  return `${action.axis}-${forward ? "forward" : "backward"}`;
 }
 
 /**
@@ -308,25 +200,13 @@ export function generateUniqueId() {
  * @param {string|null} value
  * @returns {number|null}
  */
-function parseTabIndex(value) {
+export function parseTabIndex(value) {
   const digits = value?.match(/^[\t\n\f\r ]*([+-]?\d+)/)?.[1];
   if (digits === undefined) {
     return null;
   }
   const parsed = Number(digits);
   return parsed >= -2147483648 && parsed <= 2147483647 ? parsed : null;
-}
-
-/**
- * @param {HTMLElement} element
- * @param {string|null} [authored]
- */
-export function hasNegativeTabIndex(element, authored) {
-  return (
-    (parseTabIndex(
-      authored === undefined ? element.getAttribute("tabindex") : authored,
-    ) ?? 0) < 0
-  );
 }
 
 /**
@@ -383,8 +263,8 @@ export function isKeyboardFocusable(
   ignorePolyfillTabindex = false,
   authoredTabindex = undefined,
 ) {
-  // An enclosing itemcontrols owner may hold this element at -1 while its
-  // item is inactive; judge it by the tabindex it would otherwise have.
+  // An enclosing owner may hold this element at -1 while its item is
+  // inactive; judge it by the tabindex it would otherwise have.
   // null is meaningful (no authored attribute), so only fill in undefined.
   if (authoredTabindex === undefined) {
     authoredTabindex = managedTabindex(element);
@@ -531,46 +411,6 @@ export function isSegmentor(element, owner) {
   return false;
 }
 
-/** @type {string|undefined} */
-let topLayerSelector;
-
-/**
- * Whether the element is a modal dialog or an open popover. Pseudo-classes the
- * engine doesn't support are skipped, since an unsupported selector would make
- * `matches()` throw (e.g. `:popover-open` before Safari 17 / Firefox 125).
- *
- * Called for every ancestor during item-control discovery, so only the
- * elements that can match (dialogs, popovers and the fullscreen element, which
- * `:modal` also matches) pay for selector matching.
- *
- * @param {Element} element
- * @returns {boolean}
- */
-export function isTopLayer(element) {
-  if (
-    element.localName !== "dialog" &&
-    !element.hasAttribute?.("popover") &&
-    !(
-      element.ownerDocument?.fullscreenElement &&
-      /** @type {Document|ShadowRoot} */ (element.getRootNode())
-        .fullscreenElement === element
-    )
-  ) {
-    return false;
-  }
-  topLayerSelector ??= [":modal", ":popover-open"]
-    .filter((selector) => {
-      try {
-        element.matches(selector);
-        return true;
-      } catch {
-        return false;
-      }
-    })
-    .join();
-  return !!topLayerSelector && !!element.matches?.(topLayerSelector);
-}
-
 /**
  * A light-weight, non-comprehensive ponyfill for `Element.checkVisibility()`.
  * @see https://developer.mozilla.org/en-US/docs/Web/API/Element/checkVisibility
@@ -627,11 +467,13 @@ export function checkVisibility(element, ancestor) {
  * @param {HTMLElement} element
  * @param {string} behavior - The focusgroup behavior token.
  * @param {"owner" | "child"} kind - Which role to look up from RoleMap.
+ * @param {Record<string, import("./constants.js").Behavior>} [behaviorMap] -
+ *   Supported behaviors and their roles.
  */
-export function inferRole(element, behavior, kind) {
+export function inferRole(element, behavior, kind, behaviorMap = BehaviorMap) {
   const inferredKind = element.getAttribute(DatasetName.INFERRED_ROLE);
   if (kind === "child") {
-    const ownBehavior = parseDefinition(element).behavior;
+    const ownBehavior = parseDefinition(element, behaviorMap).behavior;
     if (
       inferredKind === "owner" ||
       (ownBehavior && ownBehavior !== BehaviorToken.NONE)
@@ -639,7 +481,7 @@ export function inferRole(element, behavior, kind) {
       return;
     }
   }
-  const cfg = BehaviorMap[behavior];
+  const cfg = behaviorMap[behavior];
   const mappedRole = kind === "owner" ? cfg?.ownerRole : cfg?.childRole;
   const genericTag =
     ["DIV", "SPAN"].includes(element.nodeName) ||

@@ -4,25 +4,42 @@
 import { expect as baseExpect } from "@playwright/test";
 
 /**
+ * The built entrypoint a test project loads: the stable V1 `index` build, or
+ * the opt-in `unstable-v2` build for Focusgroup V2 (`feed`, `grid`,
+ * `itemcontrols`, `noitemcontrols`).
+ * @param {import('@playwright/test').FullProject} project
+ * @param {{unstableV2?: boolean, minified?: boolean}} [options]
+ */
+export function buildSpecifier(
+  project,
+  { unstableV2 = false, minified = false } = {},
+) {
+  const entry = unstableV2 ? "unstable-v2" : "index";
+  const variant = project.name.endsWith("Shadowless") ? "-shadowless" : "";
+  return `/build/${entry}${variant}${minified ? ".min" : ""}.mjs`;
+}
+
+/**
  * Navigate to the dev server, set the page HTML, and apply the focusgroup polyfill.
  * @param {import('@playwright/test').Page} page
  * @param {import('@playwright/test').FullProject} project
  * @param {string} html - HTML body content to set
+ * @param {{forcePolyfill?: boolean, unstableV2?: boolean}} [options] -
+ *   `unstableV2` loads the opt-in `/unstable-v2` entrypoint instead of the
+ *   stable V1 entrypoint.
  */
 export async function setupPage(
   page,
   project,
   html,
-  { forcePolyfill = false } = {},
+  { forcePolyfill = false, unstableV2 = false } = {},
 ) {
   // A fresh document avoids Firefox cancelling a same-URL navigation after
   // setContent() replaced the previous document.
   await page.goto("about:blank");
   await page.goto("/test.html");
   await page.setContent(html);
-  const specifier = project.name.endsWith("Shadowless")
-    ? "/build/index-shadowless.mjs"
-    : "/build/index.mjs";
+  const specifier = buildSpecifier(project, { unstableV2 });
   await page.evaluate(
     async ({ specifier, forcePolyfill, nativeOnly }) => {
       if (forcePolyfill) {

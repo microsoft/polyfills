@@ -3,8 +3,17 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { test } from "@playwright/test";
-import { expect, pressTab, routeTestBuild, setupPage } from "./utils.js";
+import {
+  buildSpecifier,
+  expect,
+  pressTab,
+  routeTestBuild,
+  setupPage,
+  test,
+} from "./utils.js";
+
+// The "current" bundle in these cases is the unstable V2 build: their fixtures
+// use `feed`. Legacy bundles keep their `index*.min.mjs` names.
 
 test("legacy observer protocol cannot drain current author records", async ({
   page,
@@ -17,6 +26,7 @@ test("legacy observer protocol cannot drain current author records", async ({
       <div tabindex="0" data-testid="one">One</div>
       <div tabindex="0" data-testid="two">Two</div>
     </div>`,
+    { unstableV2: true },
   );
   await page.getByTestId("two").focus();
   await page.evaluate(() => {
@@ -49,6 +59,10 @@ for (const order of ["legacy-first", "current-first"]) {
       const file = project.name.endsWith("Shadowless")
         ? "index-shadowless.min.mjs"
         : "index.min.mjs";
+      const current = buildSpecifier(project, {
+        unstableV2: true,
+        minified: true,
+      });
       await page.route("**/legacy-focusgroup.mjs", async (route) => {
         await route.fulfill({
           contentType: "text/javascript",
@@ -69,14 +83,14 @@ for (const order of ["legacy-first", "current-first"]) {
         <div tabindex="0" data-testid="current-two">Two</div>
       </div>`);
       await page.evaluate(
-        async ({ file, order, nested }) => {
+        async ({ current, order, nested }) => {
           const versions =
             order === "legacy-first"
               ? ["legacy", "current"]
               : ["current", "legacy"];
           for (const version of versions) {
             const { polyfill } = await import(
-              version === "legacy" ? "/legacy-focusgroup.mjs" : `/build/${file}`
+              version === "legacy" ? "/legacy-focusgroup.mjs" : current
             );
             const owner = document.querySelector(`[data-testid="${version}"]`);
             owner.setAttribute(
@@ -92,7 +106,7 @@ for (const order of ["legacy-first", "current-first"]) {
             await new Promise((resolve) => requestAnimationFrame(resolve));
           }
         },
-        { file, order, nested },
+        { current, order, nested },
       );
       await page.getByTestId("legacy-one").focus();
       await page.keyboard.press("ArrowRight");
@@ -128,6 +142,10 @@ for (const order of ["legacy-first", "current-first"]) {
       const file = project.name.endsWith("Shadowless")
         ? "index-shadowless.min.mjs"
         : "index.min.mjs";
+      const current = buildSpecifier(project, {
+        unstableV2: true,
+        minified: true,
+      });
       await page.route("**/legacy-focusgroup.mjs", async (route) => {
         await route.fulfill({
           contentType: "text/javascript",
@@ -144,7 +162,7 @@ for (const order of ["legacy-first", "current-first"]) {
       const errors = [];
       page.on("pageerror", (error) => errors.push(error.message));
       const state = await page.evaluate(
-        async ({ file, order }) => {
+        async ({ current: specifier, order }) => {
           Object.defineProperty(document.body, "focusGroup", {
             value: { supports: () => false },
           });
@@ -159,7 +177,7 @@ for (const order of ["legacy-first", "current-first"]) {
           );
           for (const version of versions) {
             const module = await import(
-              version === "legacy" ? "/legacy-focusgroup.mjs" : `/build/${file}`
+              version === "legacy" ? "/legacy-focusgroup.mjs" : specifier
             );
             module.polyfill(
               version === "current" ? owner : document.getElementById("legacy"),
@@ -187,7 +205,7 @@ for (const order of ["legacy-first", "current-first"]) {
           await new Promise(requestAnimationFrame);
           return result;
         },
-        { file, order },
+        { current, order },
       );
       expect(state).toEqual({
         tracked: false,
@@ -217,6 +235,10 @@ for (const order of ["legacy-first", "current-first"]) {
     const file = project.name.endsWith("Shadowless")
       ? "index-shadowless.min.mjs"
       : "index.min.mjs";
+    const current = buildSpecifier(project, {
+      unstableV2: true,
+      minified: true,
+    });
     await page.route("**/legacy-focusgroup.mjs", async (route) => {
       await route.fulfill({
         contentType: "text/javascript",
@@ -230,7 +252,7 @@ for (const order of ["legacy-first", "current-first"]) {
       </div><div tabindex="0" data-testid="two">Two</div></div>
       <button data-testid="after">After</button>`);
     await page.evaluate(
-      async ({ file, order }) => {
+      async ({ current, order }) => {
         Object.defineProperty(document.body, "focusGroup", {
           value: { supports: () => false },
         });
@@ -238,7 +260,7 @@ for (const order of ["legacy-first", "current-first"]) {
           ? ["legacy", "current"]
           : ["current", "legacy"]) {
           const { polyfill } = await import(
-            version === "legacy" ? "/legacy-focusgroup.mjs" : `/build/${file}`
+            version === "legacy" ? "/legacy-focusgroup.mjs" : current
           );
           const el = document.querySelector(
             `[data-testid="${version === "legacy" ? "toolbar" : "feed"}"]`,
@@ -252,7 +274,7 @@ for (const order of ["legacy-first", "current-first"]) {
         }
         await new Promise(requestAnimationFrame);
       },
-      { file, order },
+      { current, order },
     );
     await page.getByTestId("a").focus();
     await page.keyboard.press("ArrowRight");
@@ -266,4 +288,65 @@ for (const order of ["legacy-first", "current-first"]) {
     await page.keyboard.press("ArrowRight");
     await expect(page.getByTestId("b")).toBeFocused();
   });
+}
+
+for (const order of ["v1-first", "v2-first"]) {
+  for (const api of ["polyfill", "polyfillBodyAndObserve"]) {
+    test(`${order}: minified V1 and V2 bundles share a page with ${api}()`, async ({
+      page,
+    }, { project }) => {
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      const v1 = buildSpecifier(project, { minified: true });
+      const v2 = buildSpecifier(project, { unstableV2: true, minified: true });
+      await page.goto("/test.html");
+      await page.setContent(`
+        <div focusgroup="toolbar" data-testid="toolbar">
+          <button data-testid="t1">T1</button><button data-testid="t2">T2</button>
+        </div>
+        <div focusgroup="feed" data-testid="feed">
+          <div tabindex="0" data-testid="one">One</div>
+          <div tabindex="0" data-testid="two">Two</div>
+        </div>
+        <table focusgroup="grid"><tbody>
+          <tr><td tabindex="0" data-testid="a1">A1</td><td tabindex="0" data-testid="a2">A2</td></tr>
+          <tr><td tabindex="0" data-testid="b1">B1</td><td tabindex="0" data-testid="b2">B2</td></tr>
+        </tbody></table>
+        <div focusgroup="toolbar itemcontrols">
+          <div tabindex="0" data-testid="c1">C1<button focusgroup="none">Action</button></div>
+          <div tabindex="0" data-testid="c2">C2<button focusgroup="none" data-testid="c2-action">Action</button></div>
+        </div>`);
+      await page.evaluate(
+        async ({ specifiers, api }) => {
+          Object.defineProperty(document.body, "focusGroup", {
+            configurable: true,
+            value: { supports: () => false },
+          });
+          for (const specifier of specifiers) {
+            (await import(specifier))[api]();
+            await new Promise(requestAnimationFrame);
+          }
+        },
+        { specifiers: order === "v1-first" ? [v1, v2] : [v2, v1], api },
+      );
+      // V2 upgrades the owners V1 ignored; V1 never downgrades V2 owners.
+      await page.getByTestId("one").focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByTestId("two")).toBeFocused();
+      await page.getByTestId("a1").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByTestId("a2")).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByTestId("b2")).toBeFocused();
+      await page.getByTestId("c1").focus();
+      await expect(page.getByTestId("c2-action")).toHaveAttribute(
+        "tabindex",
+        "-1",
+      );
+      await page.getByTestId("t1").focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByTestId("t2")).toBeFocused();
+      expect(errors).toEqual([]);
+    });
+  }
 }
