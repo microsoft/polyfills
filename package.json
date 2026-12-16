@@ -44,6 +44,6 @@
     "size-limit": "12.1.0",
     "terser": "5.46.2",
     "typescript": "5.9.3",
-    "vite": "8.0.16"
+    "vite": "8.1.7"
   }
 }
