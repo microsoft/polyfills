@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Fix shadowless closest-element lookup throwing when the element is null (e.g. a missing parentElement)",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "dmytrokirpa@microsoft.com",
+  "dependentChangeType": "none"
+}

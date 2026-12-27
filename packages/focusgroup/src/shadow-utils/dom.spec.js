@@ -118,6 +118,19 @@ test.describe("getClosestElement()", () => {
       }),
     ).toBe("shadow1-container");
   });
+
+  test("shadowless helper returns null without a start element", async ({
+    page,
+  }) => {
+    expect(
+      await page.evaluate(async () => {
+        const { getClosestElement } = await import(
+          "/src/shadow-utils/index-shadowless.js"
+        );
+        return getClosestElement(null, ".a");
+      }),
+    ).toBeNull();
+  });
 });
 
 test.describe("nodeContains()", () => {
