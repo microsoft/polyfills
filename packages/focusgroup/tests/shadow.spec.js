@@ -61,6 +61,41 @@ test.describe("focusgroup with shadow items", () => {
   });
 });
 
+test(
+  "ArrowLeft reaches the button before a trailing shadow host",
+  {
+    tag: "@shadow",
+  },
+  async ({ page }, { project }) => {
+    const item = (id) => `
+    <div>
+      <template shadowrootmode="open">
+        <button data-testid="${id}"><slot></slot></button>
+        <span>
+          <template shadowrootmode="open"><slot></slot><span></span></template>
+          Tooltip
+        </span>
+      </template>
+      ${id}
+    </div>`;
+    await setupPage(
+      page,
+      project,
+      `<div focusgroup="toolbar wrap">
+      ${item("one")}${item("two")}${item("three")}
+    </div>`,
+    );
+
+    await page.getByTestId("one").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("two")).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByTestId("one")).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByTestId("three")).toBeFocused();
+  },
+);
+
 // shadow/shadow-nested-scope.html
 test.describe("nested shadow focusgroup", () => {
   let outer1, outer2, inner1, inner2;

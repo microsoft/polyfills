@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Fix backward focus navigation when a shadow tree ends with another shadow host.",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "201401431+Tejas7007@users.noreply.github.com",
+  "dependentChangeType": "none"
+}

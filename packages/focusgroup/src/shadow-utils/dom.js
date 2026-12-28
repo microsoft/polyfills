@@ -98,7 +98,10 @@ export function getLastElementChild(node) {
     : null;
 }
 
-export function getLastElementDescendant(container) {
+export function getLastElementDescendant(
+  container,
+  { stopAtShadowHost = false } = {},
+) {
   let descendant = null;
 
   for (
@@ -107,6 +110,9 @@ export function getLastElementDescendant(container) {
     lastChild = getLastElementChild(lastChild)
   ) {
     descendant = lastChild;
+    if (stopAtShadowHost && lastChild.shadowRoot) {
+      break;
+    }
   }
 
   return descendant;
