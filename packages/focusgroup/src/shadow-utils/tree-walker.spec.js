@@ -516,6 +516,44 @@ test.describe("previousNode() with nested shadow roots", () => {
   });
 });
 
+test("previousNode() visits a trailing shadow host's slotted children only once", async ({
+  page,
+}) => {
+  await page.setContent(`
+    <div id="root">
+      <div id="outer">
+        <template shadowrootmode="open">
+          <span id="before"></span>
+          <div id="inner">
+            <template shadowrootmode="open">
+              <slot></slot>
+              <span id="after"></span>
+            </template>
+            <span id="slotted"></span>
+          </div>
+        </template>
+      </div>
+      <div id="end"></div>
+    </div>
+  `);
+
+  const ids = await page.evaluate(async () => {
+    const { createTreeWalker } = await import(
+      "/src/shadow-utils/tree-walker.js"
+    );
+    const root = document.getElementById("root");
+    const walker = createTreeWalker(document, root, NodeFilter.SHOW_ELEMENT);
+    walker.currentNode = document.getElementById("end");
+    const result = [];
+    while (walker.previousNode()) {
+      result.push(walker.currentNode.id);
+    }
+    return result;
+  });
+
+  expect(ids).toEqual(["after", "slotted", "inner", "before", "outer", "root"]);
+});
+
 test.describe("previousnNode() with slotted children", () => {
   test("should consider slotted elements as children of their assigned slot element’s parent", async ({
     page,

@@ -499,7 +499,11 @@ class ShadowTreeWalker {
         active.walker.currentNode === active.walker.root &&
         active.walker.root !== this.root
       ) {
-        const lastChild = getLastElementDescendant(active.walker.root);
+        // Enter nested hosts through their own walker below. Descending
+        // past a host here would leave this walker's root or bypass a slot.
+        const lastChild = getLastElementDescendant(active.walker.root, {
+          stopAtShadowHost: true,
+        });
 
         if (lastChild) {
           active.walker.currentNode = lastChild;
