@@ -2,13 +2,13 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, setupPage } from "./utils.js";
+import { expect, setupPolyfillPage } from "../tests/utils.js";
 
 test("1000-article feed class/style toggles avoid full redecoration", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Chromium benchmark");
-  await setupPage(
+  await setupPolyfillPage(
     page,
     testInfo.project,
     `<style>.highlight { color: rgb(20, 30, 40); }</style>
@@ -91,7 +91,7 @@ test("1000-article feed with nested toolbars reconciles in linear time", async (
         <button>Like</button><button>Share</button><button>More</button>
       </div>
     </article>`;
-  await setupPage(
+  await setupPolyfillPage(
     page,
     testInfo.project,
     `<div focusgroup="feed" data-testid="feed">
@@ -145,7 +145,7 @@ test("1000-article feed with nested toolbars reconciles in linear time", async (
         "beforeend",
         Array.from({ length: 20 }, (_, j) => article(`new-${i}-${j}`)).join(""),
       );
-      // setupPage() installs existing groups without automatic discovery.
+      // setupPolyfillPage() installs existing groups without automatic discovery.
       polyfill(feed);
       await frame();
       await frame();
@@ -193,7 +193,7 @@ test("grid reconciliation scales linearly with per-cell controls", async ({
 }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "Chromium benchmark");
   const measure = async (rowCount) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       testInfo.project,
       `<table focusgroup="grid"><tbody>${Array.from(

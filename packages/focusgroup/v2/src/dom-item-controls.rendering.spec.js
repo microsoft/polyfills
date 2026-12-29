@@ -2,13 +2,13 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPolyfillPage } from "../tests/utils.js";
 
 for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: cosmetic mutations preserve state and CSS sibling visibility rebuilds it`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -63,7 +63,7 @@ for (const behavior of ["feed", "grid manual"]) {
 test("rendering cache invalidates after insertions and discovers newly visible controls", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -108,7 +108,7 @@ for (const [name, markup] of [
   test(`nested owners preserve implicit ${name} eligibility`, async ({ page }, {
     project,
   }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `

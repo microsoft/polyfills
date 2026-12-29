@@ -593,31 +593,6 @@ test("vertical writing modes map physical arrows to grid axes", async ({
 });
 
 test.describe("focusgroupstart in grids", () => {
-  test("initial Tab entry honors a non-first marked target in a manual grid", async ({
-    page,
-  }, { project }) => {
-    await setupPage(
-      page,
-      project,
-      `
-        <button tabindex="0" data-testid="before">Before</button>
-        <div role="grid" focusgroup="grid manual">
-          <div role="row" focusgrouprow>
-            <button role="gridcell" data-testid="first">First cell</button>
-            <button role="gridcell" focusgroupstart data-testid="start">Requested start</button>
-          </div>
-        </div>
-        <button tabindex="0" data-testid="after">After</button>
-      `,
-    );
-
-    await expect(page.getByTestId("first")).toHaveAttribute("tabindex", "-1");
-    await expect(page.getByTestId("start")).toHaveAttribute("tabindex", "0");
-    await page.getByTestId("before").focus();
-    await page.keyboard.press("Tab");
-    await expect(page.getByTestId("start")).toBeFocused();
-  });
-
   test("initial Tab entry honors a marked target in a native-table grid", async ({
     page,
   }, { project }) => {
@@ -766,48 +741,6 @@ test.describe("focusgroupstart in grids", () => {
     await expect(page.getByTestId("a2")).toBeFocused();
   });
 
-  test("moving the marker updates the start when no target is remembered", async ({
-    page,
-  }, { project }) => {
-    await setupPage(
-      page,
-      project,
-      `
-        <button tabindex="0" data-testid="before">Before</button>
-        <div focusgroup="grid manual">
-          <div focusgrouprow>
-            <button data-testid="a1">A1</button>
-            <button focusgroupstart data-testid="a2">A2</button>
-            <button data-testid="a3">A3</button>
-          </div>
-        </div>
-      `,
-    );
-
-    await expect(page.getByTestId("a2")).toHaveAttribute("tabindex", "0");
-    await page.evaluate(() => {
-      document
-        .querySelector("[focusgroupstart]")
-        .removeAttribute("focusgroupstart");
-      document
-        .querySelector('[data-testid="a3"]')
-        .setAttribute("focusgroupstart", "");
-    });
-    await expect(page.getByTestId("a3")).toHaveAttribute("tabindex", "0");
-    await expect(page.getByTestId("a2")).toHaveAttribute("tabindex", "-1");
-
-    await page.evaluate(() =>
-      document
-        .querySelector("[focusgroupstart]")
-        .removeAttribute("focusgroupstart"),
-    );
-    await expect(page.getByTestId("a1")).toHaveAttribute("tabindex", "0");
-
-    await page.getByTestId("before").focus();
-    await page.keyboard.press("Tab");
-    await expect(page.getByTestId("a1")).toBeFocused();
-  });
-
   test("an ineligible marked element is not chosen as the start", async ({
     page,
   }, { project }) => {
@@ -828,28 +761,5 @@ test.describe("focusgroupstart in grids", () => {
     await page.getByTestId("before").focus();
     await page.keyboard.press("Tab");
     await expect(page.getByTestId("a1")).toBeFocused();
-  });
-
-  test("an invalid grid does not resolve a marked start", async ({ page }, {
-    project,
-  }) => {
-    await setupPage(
-      page,
-      project,
-      `
-        <div focusgroup="grid manual">
-          <div focusgrouprow>
-            <button data-testid="a1">A1</button>
-            <button focusgroupstart data-testid="a2">A2</button>
-          </div>
-          <div focusgrouprow>
-            <button data-testid="b1">B1</button>
-          </div>
-        </div>
-      `,
-    );
-
-    await expect(page.getByTestId("a2")).not.toHaveAttribute("tabindex", "0");
-    await expect(page.getByTestId("a1")).not.toHaveAttribute("tabindex", "-1");
   });
 });

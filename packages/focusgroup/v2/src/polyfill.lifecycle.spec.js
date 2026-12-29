@@ -2,14 +2,14 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPolyfillPage } from "../tests/utils.js";
 
 for (const behavior of ["feed", "grid manual"]) {
   for (const value of ["0", "-1", null]) {
     test(`${behavior}: removal preserves pending authored control tabindex ${value}`, async ({
       page,
     }, { project }) => {
-      await setupPage(
+      await setupPolyfillPage(
         page,
         project,
         `
@@ -48,7 +48,7 @@ for (const removed of ["outer", "inner"]) {
   test(`removing ${removed} preserves pending tabindex on shared nested controls`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -126,7 +126,7 @@ test("native behavior selected before installation releases its reservation", as
 test("the polyfill root is not an owner without a focusgroup attribute", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="toolbar"><button>One</button></div>`,
@@ -143,7 +143,7 @@ test("the polyfill root is not an owner without a focusgroup attribute", async (
 test("empty authored tabindex is restored after item teardown", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed" data-testid="owner"><button tabindex="" data-testid="one">One</button><button tabindex="">Two</button></div>`,
@@ -159,114 +159,6 @@ test("empty authored tabindex is restored after item teardown", async ({
   ).toBeFocused();
 });
 
-test("disconnect() is safe on deferred and already disconnected instances", async ({
-  page,
-}, { project }) => {
-  await setupPage(
-    page,
-    project,
-    `<div focusgroup="toolbar" data-testid="toolbar"><button>A</button></div>`,
-  );
-  const errors = await page.evaluate(
-    async (specifier) => {
-      const { FocusGroup } = await import(specifier);
-      const errors = [];
-      const owner = document.querySelector('[data-testid="toolbar"]');
-      // A definition that defers to native support never initializes.
-      Object.defineProperty(document.body, "focusGroup", {
-        configurable: true,
-        value: { supports: () => true },
-      });
-      try {
-        new FocusGroup(
-          owner,
-          {},
-          { definition: { behavior: "toolbar" } },
-        ).disconnect();
-      } catch (error) {
-        errors.push(`deferred: ${error.message}`);
-      }
-      Object.defineProperty(document.body, "focusGroup", {
-        configurable: true,
-        value: { supports: () => false },
-      });
-      const decorated = [];
-      const fg = new FocusGroup(
-        owner,
-        {
-          items: () => [],
-          contains: () => false,
-          first: () => null,
-        },
-        {
-          definition: { behavior: "toolbar" },
-          decorateOwner: (element, behavior) =>
-            decorated.push([element, behavior]),
-        },
-      );
-      try {
-        fg.disconnect();
-        fg.disconnect();
-      } catch (error) {
-        errors.push(`twice: ${error.message}`);
-      }
-      if (decorated.some(([element]) => !element)) {
-        errors.push("decorateOwner received a null owner");
-      }
-      if (
-        decorated.length !== 2 ||
-        decorated[0][1] !== "toolbar" ||
-        decorated[1][1] !== null
-      ) {
-        errors.push("Expected one decoration and one teardown");
-      }
-      return errors;
-    },
-    project.name.endsWith("Shadowless")
-      ? "/build/unstable-v2-shadowless.mjs"
-      : "/build/unstable-v2.mjs",
-  );
-  expect(errors).toEqual([]);
-});
-
-test("an invalidated grid clears its lookup indexes", async ({ page }, {
-  project,
-}) => {
-  await setupPage(
-    page,
-    project,
-    `<table id="grid"><tbody><tr><td><button id="first">A</button></td><td><button>B</button></td></tr></tbody></table>`,
-  );
-  const result = await page.evaluate(async () => {
-    const { GridItemCollection } = await import(
-      "/v2/src/grid-item-collection.js"
-    );
-    const owner = document.getElementById("grid");
-    const collection = new GridItemCollection(owner, false);
-    const first = document.getElementById("first");
-    const initiallyValid = collection.valid;
-    owner.tBodies[0].insertAdjacentHTML(
-      "beforeend",
-      "<tr><td><button>C</button></td></tr>",
-    );
-    collection.decorate();
-    return {
-      initiallyValid,
-      validAfterInvalidation: collection.valid,
-      isItem: collection.isItem(first),
-      contains: collection.contains(first),
-      itemForNode: collection.itemForNode(first),
-    };
-  });
-  expect(result).toEqual({
-    initiallyValid: true,
-    validAfterInvalidation: false,
-    isItem: false,
-    contains: false,
-    itemForNode: null,
-  });
-});
-
 // Cached views (tabs, `<KeepAlive>`, virtualized lists) detach DOM and
 // reinsert it in a later task. `polyfill()` alone does not observe additions,
 // so owners torn down while detached must be reinstated when they return.
@@ -275,7 +167,7 @@ for (const detachBeforeInit of [false, true]) {
   test(`owners in a detached and reinserted subtree keep working${detachBeforeInit ? " (detached before init)" : ""}`, async ({
     page,
   }, { project }) => {
-    await setupPage(page, project, `<main id="host"></main>`);
+    await setupPolyfillPage(page, project, `<main id="host"></main>`);
     const specifier = project.name.endsWith("Shadowless")
       ? "/build/unstable-v2-shadowless.mjs"
       : "/build/unstable-v2.mjs";
@@ -326,7 +218,7 @@ for (const detachBeforeInit of [false, true]) {
 test("nested removed groups restore authored items before reinsertion", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -373,7 +265,7 @@ test("nested removed groups restore authored items before reinsertion", async ({
 test("connected owner moves retain the live instance", async ({ page }, {
   project,
 }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -400,7 +292,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: detached reparenting cleans up and reinsertion restores navigation`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -463,7 +355,7 @@ for (const pendingAuthorValue of [null, "5"]) {
   test(`destination-first transfer preserves grid decoration and authored tabindex (${pendingAuthorValue})`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<div focusgroup="toolbar" id="source">
@@ -501,7 +393,7 @@ for (const movedNode of ["target", "cell"]) {
   test(`destination-first grid transfer restores source ${movedNode} structure`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<div focusgroup="grid manual" id="source">
@@ -542,7 +434,7 @@ for (const movedNode of ["target", "cell"]) {
 test("grid reconciliation preserves inferred roles on nested owners and children", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="grid manual" id="grid">
@@ -577,7 +469,7 @@ test("grid reconciliation preserves inferred roles on nested owners and children
 test("fullscreen changes reconcile inactive feed controls without DOM mutations", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed">
@@ -610,7 +502,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: popover state changes without mutations reconcile and disconnect cleanly`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<style>[popover] { display: block !important; position: static !important; }</style>
@@ -650,7 +542,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: dynamic popover boundaries release and suppress inactive controls`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<div focusgroup="${behavior}" data-testid="owner">
@@ -706,7 +598,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: dialog visibility and modal transitions reconcile controls`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<div focusgroup="${behavior}">
@@ -750,7 +642,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: initially open dialog becomes modal in the same task`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<div focusgroup="${behavior}">

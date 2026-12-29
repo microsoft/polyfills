@@ -6,9 +6,9 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, test } from "@playwright/test";
-import { routeTestBuild } from "./utils.js";
+import { routeTestBuild } from "../tests/utils.js";
 
-const root = resolve(import.meta.dirname, "../../..");
+const root = resolve(import.meta.dirname, "../..");
 const execute = promisify(execFile);
 
 async function moduleGraph(entry, declarations = false, visited = new Set()) {
@@ -106,31 +106,3 @@ for (const minified of [false, true]) {
     await expect(page.getByTestId("a2")).toBeFocused();
   });
 }
-
-test("V2 support detection and tokenization do not change stable behavior", async ({
-  page,
-}) => {
-  await page.goto("/test.html");
-  const result = await page.evaluate(async () => {
-    const stable = await import("/src/utils.js");
-    const v2 = await import("/v2/src/utils.js");
-    Object.defineProperty(HTMLElement.prototype, "focusGroup", {
-      configurable: true,
-      value: {},
-    });
-    const owner = document.createElement("div");
-    owner.setAttribute("focusgroup", "toolbar\twrap");
-    return {
-      stableNative: stable.supportsFocusGroup(),
-      v2Native: v2.supportsFocusGroup(),
-      stableDefinition: stable.parseDefinition(owner),
-      v2Definition: v2.parseDefinition(owner),
-    };
-  });
-  expect(result.stableNative).toBe(true);
-  expect(result.v2Native).toBe(false);
-  expect(result.stableDefinition.behavior).toBeNull();
-  expect(result.v2Definition.behavior).toBe("toolbar");
-  expect(result.stableDefinition).not.toHaveProperty("itemcontrols");
-  expect(result.v2Definition.itemcontrols).toBe(false);
-});

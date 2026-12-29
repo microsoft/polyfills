@@ -2,14 +2,14 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPolyfillPage } from "../tests/utils.js";
 
 for (const behavior of ["feed", "grid manual"]) {
   for (const mutation of ["hidden", "style", "remove", "tabindex"]) {
     test(`${behavior}: pending ${mutation} survives same-task focus and control filtering`, async ({
       page,
     }, { project }) => {
-      await setupPage(
+      await setupPolyfillPage(
         page,
         project,
         `
@@ -56,7 +56,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: same-task authored control tabindex survives activation`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -86,7 +86,7 @@ for (const behavior of ["feed", "grid manual"]) {
 test("nested focus movement preserves another owner's pending insertion", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -116,7 +116,7 @@ test("nested focus movement preserves another owner's pending insertion", async 
 test("pending shadow host insertion keeps observing later shadow mutations @shadow", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -145,7 +145,7 @@ test("pending shadow host insertion keeps observing later shadow mutations @shad
 test("author focus listeners can mutate items during arrow navigation", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -172,7 +172,7 @@ test("author focus listeners can mutate items during arrow navigation", async ({
 test("custom element reactions preserve author mutations during managed tabindex writes", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `

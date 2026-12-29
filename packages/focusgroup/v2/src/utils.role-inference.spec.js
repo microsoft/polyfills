@@ -2,12 +2,12 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, setupPage } from "./utils.js";
+import { expect, setupPolyfillPage } from "../tests/utils.js";
 
 test("grid role inference preserves button semantics", async ({ page }, {
   project,
 }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -32,7 +32,7 @@ test("grid role inference preserves button semantics", async ({ page }, {
 test("nested owner role survives parent reconciliation and teardown", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed" id="feed">

@@ -1,6 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 export { expect } from "../../tests/utils.js";
 
 /**
@@ -53,4 +56,24 @@ export async function pressTab(page, project, reverse = false) {
   // and in opted-out controls; macOS WebKit needs Option to include those.
   const modifiers = project.name.startsWith("webkit") ? "Alt+" : "";
   await page.keyboard.press(`${modifiers}${reverse ? "Shift+" : ""}Tab`);
+}
+
+/** Sets up the page with the V2 polyfill forced on, even if native support exists. */
+export async function setupPolyfillPage(page, project, html) {
+  await routeTestBuild(page);
+  return setupPage(page, project, html, { forcePolyfill: true });
+}
+
+export async function routeTestBuild(page) {
+  if (process.env.FOCUSGROUP_TEST_BUILD) {
+    await page.route("**/build/**", async (route) => {
+      const file = new URL(route.request().url()).pathname.slice(
+        "/build/".length,
+      );
+      await route.fulfill({
+        contentType: "text/javascript",
+        body: await readFile(join(process.env.FOCUSGROUP_TEST_BUILD, file)),
+      });
+    });
+  }
 }

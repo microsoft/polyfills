@@ -1099,3 +1099,86 @@ test.describe("hasGenericRole()", () => {
     ).toBe(false);
   });
 });
+
+test.describe("V2 differences", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto("/test.html");
+  });
+
+  test("suppressed authored tabindex parsing matches the browser", async ({
+    page,
+  }) => {
+    expect(
+      await page.evaluate(async () => {
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
+        const mismatches = [];
+        for (const tag of ["a", "button", "div"]) {
+          for (const value of [
+            null,
+            "",
+            " ",
+            "invalid",
+            "1.5",
+            ".5",
+            "-.5",
+            "-1.5",
+            "+2tail",
+            "0x10",
+            "1e2",
+            "\t-1",
+            "2147483648",
+          ]) {
+            const element = document.createElement(tag);
+            if (tag === "a") {
+              element.setAttribute("href", "#");
+            }
+            if (value !== null) {
+              element.setAttribute("tabindex", value);
+            }
+            document.body.append(element);
+            const native = element.tabIndex >= 0;
+            element.tabIndex = -1;
+            const restored = isKeyboardFocusable(
+              element,
+              undefined,
+              true,
+              value,
+            );
+            if (restored !== native) {
+              mismatches.push({ tag, value, native, restored });
+            }
+            element.remove();
+          }
+        }
+        return mismatches;
+      }),
+    ).toEqual([]);
+  });
+
+  test("V2 support detection and tokenization do not change stable behavior", async ({
+    page,
+  }) => {
+    const result = await page.evaluate(async () => {
+      const stable = await import("/src/utils.js");
+      const v2 = await import("/v2/src/utils.js");
+      Object.defineProperty(HTMLElement.prototype, "focusGroup", {
+        configurable: true,
+        value: {},
+      });
+      const owner = document.createElement("div");
+      owner.setAttribute("focusgroup", "toolbar\twrap");
+      return {
+        stableNative: stable.supportsFocusGroup(),
+        v2Native: v2.supportsFocusGroup(),
+        stableDefinition: stable.parseDefinition(owner),
+        v2Definition: v2.parseDefinition(owner),
+      };
+    });
+    expect(result.stableNative).toBe(true);
+    expect(result.v2Native).toBe(false);
+    expect(result.stableDefinition.behavior).toBeNull();
+    expect(result.v2Definition.behavior).toBe("toolbar");
+    expect(result.stableDefinition).not.toHaveProperty("itemcontrols");
+    expect(result.v2Definition.itemcontrols).toBe(false);
+  });
+});

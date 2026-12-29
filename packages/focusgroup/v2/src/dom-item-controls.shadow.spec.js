@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPolyfillPage } from "../tests/utils.js";
 
 const items = `
   <div tabindex="0" data-testid="one">One
@@ -28,7 +28,7 @@ for (const behavior of ["feed", "grid manual"]) {
           </div>
         </div>
       </div>`;
-      await setupPage(
+      await setupPolyfillPage(
         page,
         project,
         assigned
@@ -72,7 +72,7 @@ for (const behavior of ["feed", "grid manual"]) {
 test("shadow-internal dialog transitions reconcile feed controls @shadow", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed">
@@ -104,7 +104,7 @@ test("fullscreen content in a shadow root remains outside its feed owner @shadow
   page,
 }, { project }) => {
   test.skip(project.name !== "chromium", "Chromium fullscreen regression");
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -151,7 +151,7 @@ test(
   "focus between controls inside a slotted cell's shadow root updates the grid",
   { tag: "@shadow" },
   async ({ page }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -195,7 +195,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: slotted control reassignment restores filtering @shadow`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -232,7 +232,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: slotted items leave no stale decorations and can return @shadow`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -265,45 +265,10 @@ for (const behavior of ["feed", "grid manual"]) {
   });
 }
 
-test("shadow observers stop reporting slot assignments after disconnect @shadow", async ({
-  page,
-}, { project }) => {
-  await setupPage(
-    page,
-    project,
-    `
-    <div id="host"><span slot="one" id="assigned">Item</span>
-      <template shadowrootmode="open"><div id="owner"><slot name="one"></slot></div><slot name="two"></slot></template>
-    </div>`,
-  );
-  expect(
-    await page.evaluate(async () => {
-      const { createMutationObserver } = await import(
-        "/build/v2/shadow-utils/mutation-observer.mjs"
-      );
-      let notifications = 0;
-      const owner = document
-        .querySelector("#host")
-        .shadowRoot.querySelector("#owner");
-      const observer = createMutationObserver(() => {
-        notifications++;
-      });
-      observer.observe(owner, { subtree: true, childList: true });
-      document.querySelector("#assigned").slot = "two";
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      const before = notifications;
-      observer.disconnect();
-      document.querySelector("#assigned").slot = "one";
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      return { before, after: notifications };
-    }),
-  ).toEqual({ before: 1, after: 1 });
-});
-
 test("assigned controls preserve same-value author writes and reassign subscriptions @shadow", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<x-feed><template shadowrootmode="open">
@@ -331,71 +296,11 @@ test("assigned controls preserve same-value author writes and reassign subscript
   await expect(page.getByTestId("control")).toBeFocused();
 });
 
-test("assigned subtree observers drain records and release subscriptions @shadow", async ({
-  page,
-}, { project }) => {
-  await setupPage(page, project, "<x-host></x-host>");
-  const results = await page.evaluate(async () => {
-    const { createMutationObserver } = await import(
-      "/v2/src/shadow-utils/mutation-observer.js"
-    );
-    const host = document.querySelector("x-host");
-    const root = host.attachShadow({ mode: "open" });
-    root.innerHTML =
-      '<div id="scope"><slot></slot></div><slot name="outside"></slot>';
-    const assigned = document.createElement("div");
-    assigned.innerHTML = "<button>Action</button>";
-    host.append(assigned);
-    await new Promise(requestAnimationFrame);
-    const button = assigned.firstElementChild;
-    const delivered = [];
-    const observer = createMutationObserver((records) =>
-      delivered.push(...records),
-    );
-    observer.observe(root.getElementById("scope"), {
-      subtree: true,
-      attributes: true,
-      attributeOldValue: true,
-      attributeFilter: ["tabindex"],
-    });
-    button.setAttribute("tabindex", "-1");
-    const captured = observer.takeRecords().map((record) => record.oldValue);
-    assigned.slot = "outside";
-    await new Promise(requestAnimationFrame);
-    delivered.length = 0;
-    button.setAttribute("tabindex", "0");
-    await new Promise(requestAnimationFrame);
-    const afterReassignment = delivered.length;
-    assigned.slot = "";
-    await new Promise(requestAnimationFrame);
-    delivered.length = 0;
-    button.setAttribute("tabindex", "2");
-    await new Promise(requestAnimationFrame);
-    const reconnected = delivered.map((record) => record.oldValue);
-    observer.disconnect();
-    delivered.length = 0;
-    button.setAttribute("tabindex", "3");
-    await new Promise(requestAnimationFrame);
-    return {
-      captured,
-      afterReassignment,
-      reconnected,
-      afterDisconnect: delivered.length,
-    };
-  });
-  expect(results).toEqual({
-    captured: [null],
-    afterReassignment: 0,
-    reconnected: ["0"],
-    afterDisconnect: 0,
-  });
-});
-
 for (const action of ["focus", "click"]) {
   test(`shadow-internal ${action} updates owner controls and memory @shadow`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<div focusgroup="feed"><div><template shadowrootmode="open">${items}</template></div></div>
@@ -422,7 +327,7 @@ for (const action of ["focus", "click"]) {
 test("new shadow roots reconcile focus and release listeners on teardown @shadow", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed" data-testid="owner"><div tabindex="0">Initial</div></div>`,

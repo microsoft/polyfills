@@ -1,8 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// V2 unit specs also run against the shadowless bundle and Canary.
 const integrationTests = {
-  testMatch: "**/tests/**/*.spec.js",
-  testIgnore: "**/v2/tests/unit/**",
+  testMatch: ["**/tests/**/*.spec.js", "v2/src/**/*.spec.js"],
 };
 
 export default defineConfig({

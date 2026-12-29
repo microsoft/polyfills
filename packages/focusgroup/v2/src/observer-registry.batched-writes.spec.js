@@ -2,12 +2,12 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, setupPage } from "./utils.js";
+import { expect, setupPolyfillPage } from "../tests/utils.js";
 
 test("batched control writes retain author reactions before a later control is updated", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed">
@@ -42,7 +42,7 @@ test("batched control writes retain author reactions before a later control is u
 test("previous provenance observers can still notify current observers of managed writes", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed"><div tabindex="0" data-testid="one">One</div>

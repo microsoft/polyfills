@@ -52,23 +52,27 @@ buttons, which Safari otherwise skips.
 
 ## Polyfill implementation regressions
 
-Implementation-specific tests live in [`polyfill/`](polyfill/),
-separately from these browser-behavior fixtures. Their shared setup deliberately
+Tests that check implementation state (such as `tabindex`, internal markers,
+observers, or timing) live next to the modules they test, as
+`v2/src/<module>.spec.js` or `v2/src/<module>.<topic>.spec.js`, separately
+from these browser-behavior fixtures. Their shared `setupPolyfillPage()` deliberately
 disables native support detection so even Canary tests the polyfill itself;
 native feature-policy tests install their own support matrices with own-property
 `focusGroup` stubs rather than assigning to its native PutForwards setter.
-All six standard/shadowless projects include these tests.
+The standard, shadowless, and Canary projects all include them.
 
-`itemcontrols-config.spec.js` covers behavior/modifier configuration, authored
-tabindex parsing against native IDL behavior, the demo examples, and a
-model-backed `FocusGroup` whose item controls do not require any DOM tree walking.
-`itemcontrols-focus.spec.js` covers reverse grid entry followed by Tab,
+`constants.spec.js` covers behavior/modifier configuration, `utils.spec.js`
+covers authored tabindex parsing against native IDL behavior, and
+`focusgroup.spec.js` covers a model-backed `FocusGroup` whose item controls do
+not require any DOM tree walking. The demo examples are covered by
+[`demo.spec.js`](demo.spec.js).
+`focusgroup.itemcontrols-focus.spec.js` covers reverse grid entry followed by Tab,
 synchronous author focus redirection (including opted-out controls and exits),
 and overlapping observer registration orders for nested owners.
-`itemcontrols-shadow.spec.js` covers shadow-internal script/pointer focus and
+`dom-item-controls.shadow.spec.js` covers shadow-internal script/pointer focus and
 listener teardown, focus inside slotted grid cells, and slot assignment changes
 for shadow-owned items and controls, including dialog transitions.
-`itemcontrols-lifecycle.spec.js` covers dialog opening, closing and rapid
+`polyfill.lifecycle.spec.js` covers dialog opening, closing and rapid
 non-modal/modal transitions in feeds and grids, plus popover state changes,
 dynamic `popover` attributes, and listener teardown. Popover `toggle` listeners
 are attached directly because the event neither bubbles nor crosses shadow
@@ -81,22 +85,23 @@ batch for `slotchange`, since no DOM mutation record exists under a shadow-owned
 group for light-DOM reassignment. It also observes assigned subtrees for
 attribute mutations, preserving authored tabindex changes (including same-value
 writes) even when the assigned content is outside the owner's DOM subtree;
-subscriptions are released on reassignment and disconnect.
-`role-inference.spec.js` covers native button semantics in grids and nested
+subscriptions are released on reassignment and disconnect
+(`shadow-utils/mutation-observer.spec.js`).
+`utils.role-inference.spec.js` covers native button semantics in grids and nested
 owner roles across parent reconciliation and teardown.
-`bundle-compatibility.spec.js` also covers mixed-bundle detached cleanup and
+`observer-registry.bundle-compatibility.spec.js` also covers mixed-bundle detached cleanup and
 current feeds enclosing actual legacy toolbars. Legacy-owned subtrees retain
 their own navigation without ancestor control suppression; current owners
 continue to use full nested filtering. Set `FOCUSGROUP_LEGACY_BUILD` to built
 bundles from `53d8a15` to exercise the original grid/V1 observer protocol in
 both load orders.
 
-`itemcontrols-rendering.spec.js` covers class/style visibility changes (including
+`dom-item-controls.rendering.spec.js` covers class/style visibility changes (including
 sibling selectors), ownership state, and native control eligibility.
-`itemcontrols-pending-mutations.spec.js` covers author changes and focus movement
+`observable-item-collection.spec.js` covers author changes and focus movement
 in the same task, including nested owners, shadow trees, and custom element
 reactions. Managed tabindex writes must not discard these pending author changes.
-`native-itemcontrols.spec.js` also runs in the `Google Chrome Canary` project. It
+`polyfill.native.spec.js` covers the native grid feature policy. It
 records actual feature detection and uses a deterministic toolbar-only support
 stub when the browser either lacks V1 or already supports V2; an ordinary native
 toolbar remains untouched by the polyfill. It also covers native takeover and
@@ -104,12 +109,14 @@ observer cleanup when `noitemcontrols` is removed, and reinstallation when it
 returns. A support matrix covers `itemcontrols` and `noitemcontrols` on a V1
 behavior being polyfilled unless `__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__` is set.
 
-`itemcontrols-lifecycle.spec.js` covers pending authored tabindex on subtree
+`polyfill.lifecycle.spec.js` covers pending authored tabindex on subtree
 removal (including shared nested controls), native deferral changing between
 reservation and frame-delayed installation, detached reparenting and
-reinsertion, connected moves (which retain ownership), safe repeated
-`disconnect()`, grid invalidation, and destination-first transfer of decorated
-items between owners. Removal cleanup restores authored attributes. `bundle-compatibility.spec.js`
+reinsertion, connected moves (which retain ownership), and destination-first
+transfer of decorated items between owners. Removal cleanup restores authored
+attributes. Safe repeated `disconnect()` is covered by `focusgroup.spec.js`, and
+grid invalidation by `grid-item-collection.spec.js`.
+`observer-registry.bundle-compatibility.spec.js`
 always checks the legacy observer protocol. Its additional real-bundle cases
 need a separately built pre-provenance version: set `FOCUSGROUP_LEGACY_BUILD` to
 the absolute directory containing its `index.min.mjs` and
@@ -125,7 +132,7 @@ serve its emitted modules without modifying the checkout.
 Run the isolated Chromium mutation benchmark from this package:
 
 ```sh
-npm test -- --project=chromium v2/tests/polyfill/itemcontrols-performance.spec.js --workers=1 --repeat-each=3 --reporter=line
+npm test -- --project=chromium v2/src/focusgroup.performance.spec.js --workers=1 --repeat-each=3 --reporter=line
 ```
 
 The fixture has 1,000 articles and opted-out buttons. Each of the class and inline

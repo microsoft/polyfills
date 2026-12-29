@@ -4,12 +4,17 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "@playwright/test";
-import { expect, pressTab, routeTestBuild, setupPage } from "./utils.js";
+import {
+  expect,
+  pressTab,
+  routeTestBuild,
+  setupPolyfillPage,
+} from "../tests/utils.js";
 
 test("legacy observer protocol cannot drain current author records", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `

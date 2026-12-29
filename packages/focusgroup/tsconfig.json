@@ -13,5 +13,5 @@
     "outDir": "build/types"
   },
   "include": ["src/**/*.js", "v2/src/**/*"],
-  "exclude": ["src/**/*.spec.js"]
+  "exclude": ["src/**/*.spec.js", "v2/src/**/*.spec.js"]
 }
