@@ -139,7 +139,8 @@ export default ({ mode }) => {
           module: true,
           toplevel: true,
           properties: {
-            regex: /^(savedSlotted|hostNode|walker)$/,
+            // `_name` members are protected class members shared with V2 subclasses.
+            regex: /^(savedSlotted|hostNode|walker|_[a-z]\w*)$/,
           },
         },
         format: {

@@ -12,8 +12,8 @@ The project uses [Playwright](https://playwright.dev) for testing. There are two
     * These tests are also run against Chrome Canary, in which the polyfill would disable itself based on feature
       detection, so they reflect how `focusgroup`’s native implementation
 
-Stable source and tests match the tree before `53d8a15` (the grid-support
-commit). V2 implementation lives in `v2/src/`. All V2 tests live in
+Stable tests match the tree before `53d8a15` (the grid-support commit). Stable
+source has the same behavior, refactored so V2 can extend it. V2 implementation lives in `v2/src/`. All V2 tests live in
 `v2/tests/`, including implementation regressions in `polyfill/` and utility
 unit tests in `unit/`.
 The V2 tests load `unstable-v2` rather than the stable entrypoint. See
@@ -27,9 +27,10 @@ npm test -- --project=chromium 'v2/tests/'
 ```
 
 Both entrypoints reuse unchanged shadow DOM traversal and utility functions.
-V2 keeps its changed classes, observer protocol, and native-support policy
-separate: the stable classes use private state, so subclassing them would
-require changing V1 to accommodate V2.
+V2's `FocusGroup`, `TreeWalkerItemCollection`, and shadow `MutationObserver`
+extend the stable classes through their `_`-prefixed protected members and
+override hooks. V2 keeps its observer protocol and native-support policy
+separate.
 
 ## Prerequisites
 

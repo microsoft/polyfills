@@ -47,9 +47,10 @@
  *   provided, replaces the current definition. The polyfill computes this
  *   from the owner's `focusgroup` attribute when the attribute mutates.
  * @property {Node[]} [removedNodes] - Nodes removed from the owner subtree.
- * @property {HTMLElement[]|Map<HTMLElement, string|null>} [authorTabindexChanges] -
- *   Decorated items whose author-set `tabindex` changed. A map retains values
- *   captured before synchronous focus handling can overwrite the DOM attribute.
+ * @property {Array<HTMLElement|[HTMLElement, string|null]>|Map<HTMLElement, string|null>} [authorTabindexChanges] -
+ *   Decorated items whose author-set `tabindex` changed. `[item, value]`
+ *   entries retain values captured before synchronous focus handling can
+ *   overwrite the DOM attribute.
  */
 
 /**

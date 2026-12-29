@@ -50,7 +50,7 @@ export class TreeWalkerItemCollection {
    * @returns {HTMLElement | null}
    */
   get start() {
-    if (!this.#owner) {
+    if (!this._owner) {
       return null;
     }
     let first = null;
@@ -63,26 +63,26 @@ export class TreeWalkerItemCollection {
     return first;
   }
 
-  /** @type {HTMLElement} */
-  #owner;
+  /** @protected @type {HTMLElement} */
+  _owner;
 
-  /** @type {ShadowTreeWalker} */
-  #walker;
+  /** @protected @type {ShadowTreeWalker} */
+  _walker;
 
-  /** @type {MutationObserver | null} */
-  #observer = null;
+  /** @protected @type {MutationObserver | null} */
+  _observer = null;
 
   /**
    * @param {HTMLElement!} owner - The focus group owner element.
    */
   constructor(owner) {
-    this.#owner = owner;
+    this._owner = owner;
 
-    this.#walker = createTreeWalker(
+    this._walker = createTreeWalker(
       document,
-      this.#owner,
+      this._owner,
       NodeFilter.SHOW_ELEMENT,
-      (node) => this.#filter(node),
+      (node) => this._filter(node),
     );
   }
 
@@ -94,13 +94,13 @@ export class TreeWalkerItemCollection {
    * @param {FocusGroup} focusGroup
    */
   observe(focusGroup) {
-    this.#observer = createMutationObserver((records) => {
-      const info = this.#classify(records);
+    this._observer = createMutationObserver((records) => {
+      const info = this._classify(records);
       if (info) {
         focusGroup.update(info);
       }
     });
-    this.#observer.observe(this.#owner, {
+    this._observer.observe(this._owner, {
       attributes: true,
       attributeFilter: [
         "focusgroup",
@@ -116,7 +116,7 @@ export class TreeWalkerItemCollection {
       childList: true,
       subtree: true,
     });
-    observers.add(this.#observer);
+    observers.add(this._observer);
   }
 
   /**
@@ -124,21 +124,21 @@ export class TreeWalkerItemCollection {
    * registry. Called from `FocusGroup#disconnect()`; safe to call directly.
    */
   disconnect() {
-    observers.delete(this.#observer);
-    this.#observer?.disconnect();
-    this.#owner = null;
-    this.#walker = null;
-    this.#observer = null;
+    observers.delete(this._observer);
+    this._observer?.disconnect();
+    this._owner = null;
+    this._walker = null;
+    this._observer = null;
   }
 
   /**
    * Flushes this collection's mutation observer by calling `takeRecords()`,
    * dropping any pending records (typically caused by polyfill-managed
    * attribute writes during decoration). Called by `FocusGroup` after writing
-   * `tabindex`/`data-fg-*` to avoid re-entering `#handleItemsMutate`.
+   * `tabindex`/`data-fg-*` to avoid re-entering `_handleItemsMutate`.
    */
   flush() {
-    this.#observer?.takeRecords();
+    this._observer?.takeRecords();
   }
 
   /**
@@ -154,10 +154,10 @@ export class TreeWalkerItemCollection {
   decorate() {
     const walker = createTreeWalker(
       document,
-      this.#owner,
+      this._owner,
       NodeFilter.SHOW_ELEMENT,
       (node) => {
-        if (this.#isItemCandidate(node) || this.#isNestedGroupOwner(node)) {
+        if (this._isItemCandidate(node) || this._isNestedGroupOwner(node)) {
           return NodeFilter.FILTER_ACCEPT;
         }
         return NodeFilter.FILTER_SKIP;
@@ -177,8 +177,8 @@ export class TreeWalkerItemCollection {
       }
       skipSubtreeOf = null;
 
-      if (this.#isNestedGroupOwner(node)) {
-        if (isSegmentor(node, this.#owner)) {
+      if (this._isNestedGroupOwner(node)) {
+        if (this._isSegmentBoundary(node)) {
           pendingSegmentBoundary = true;
         }
         const isOptedOut = node
@@ -188,12 +188,12 @@ export class TreeWalkerItemCollection {
           skipSubtreeOf = node;
           continue;
         }
-        if (!isKeyboardFocusable(node, this.#owner)) {
+        if (!this._isKeyboardFocusable(node)) {
           continue;
         }
       }
 
-      node.setAttribute(DatasetName.ITEM, this.id);
+      this._markItem(node);
       if (pendingSegmentBoundary) {
         segment++;
         node.setAttribute(DatasetName.SEGMENT, String(segment));
@@ -206,6 +206,49 @@ export class TreeWalkerItemCollection {
   }
 
   /**
+   * Whether nested focusgroup owner `node` starts a new segment.
+   * @protected
+   * @param {Element} node
+   * @returns {boolean}
+   */
+  _isSegmentBoundary(node) {
+    return isSegmentor(node, this._owner);
+  }
+
+  /**
+   * @protected
+   * @param {Element} node
+   * @returns {boolean}
+   */
+  _isKeyboardFocusable(node) {
+    return isKeyboardFocusable(node, this._owner);
+  }
+
+  /** @protected */
+  _parseDefinition() {
+    return parseDefinition(this._owner);
+  }
+
+  /**
+   * Marks `node` as an item of this collection.
+   * @protected
+   * @param {Element} node
+   */
+  _markItem(node) {
+    node.setAttribute(DatasetName.ITEM, this.id);
+  }
+
+  /**
+   * The `authorTabindexChanges` entry for an author `tabindex` record.
+   * @protected
+   * @param {MutationRecord} record
+   * @returns {any}
+   */
+  _authorTabindexChange(record) {
+    return record.target;
+  }
+
+  /**
    * Yields all items previously marked by `decorate()` in document order.
    * Light walk — iterates only `data-fg-item="${id}"` nodes via the
    * persistent walker (which rejects foreign-focusgroup subtrees). Reads
@@ -214,9 +257,9 @@ export class TreeWalkerItemCollection {
    * @returns {Generator<FocusGroupItem>}
    */
   *items() {
-    this.#walker.currentNode = this.#owner;
-    while (this.#walker.nextNode()) {
-      const node = /** @type {HTMLElement} */ (this.#walker.currentNode);
+    this._walker.currentNode = this._owner;
+    while (this._walker.nextNode()) {
+      const node = /** @type {HTMLElement} */ (this._walker.currentNode);
       yield {
         element: node,
         segmentBoundary: node.hasAttribute(DatasetName.SEGMENT_START),
@@ -232,9 +275,9 @@ export class TreeWalkerItemCollection {
     // Snapshot first — clearing markers mid-walk would invalidate the
     // walker's filter and skip subsequent nodes.
     const marked = [];
-    this.#walker.currentNode = this.#owner;
-    while (this.#walker.nextNode()) {
-      marked.push(/** @type {HTMLElement} */ (this.#walker.currentNode));
+    this._walker.currentNode = this._owner;
+    while (this._walker.nextNode()) {
+      marked.push(/** @type {HTMLElement} */ (this._walker.currentNode));
     }
     for (const node of marked) {
       node.removeAttribute(DatasetName.ITEM);
@@ -268,16 +311,16 @@ export class TreeWalkerItemCollection {
 
   /** @returns {HTMLElement | null} The first item, or null. */
   first() {
-    this.#walker.currentNode = this.#owner;
-    return /** @type {HTMLElement | null} */ (this.#walker.nextNode() ?? null);
+    this._walker.currentNode = this._owner;
+    return /** @type {HTMLElement | null} */ (this._walker.nextNode() ?? null);
   }
 
   /** @returns {HTMLElement | null} The last item, or null. */
   last() {
-    this.#walker.currentNode = this.#owner;
+    this._walker.currentNode = this._owner;
     let last = null;
-    while (this.#walker.nextNode()) {
-      last = this.#walker.currentNode;
+    while (this._walker.nextNode()) {
+      last = this._walker.currentNode;
     }
     return /** @type {HTMLElement | null} */ (last);
   }
@@ -287,8 +330,8 @@ export class TreeWalkerItemCollection {
    * @returns {HTMLElement | null}
    */
   next(current) {
-    this.#walker.currentNode = current;
-    return /** @type {HTMLElement | null} */ (this.#walker.nextNode() ?? null);
+    this._walker.currentNode = current;
+    return /** @type {HTMLElement | null} */ (this._walker.nextNode() ?? null);
   }
 
   /**
@@ -296,9 +339,9 @@ export class TreeWalkerItemCollection {
    * @returns {HTMLElement | null}
    */
   previous(current) {
-    this.#walker.currentNode = current;
+    this._walker.currentNode = current;
     return /** @type {HTMLElement | null} */ (
-      this.#walker.previousNode() ?? null
+      this._walker.previousNode() ?? null
     );
   }
 
@@ -307,7 +350,7 @@ export class TreeWalkerItemCollection {
    * @returns {boolean} Whether `element` is currently an item of this group.
    */
   contains(element) {
-    return this.#filter(element) !== NodeFilter.FILTER_REJECT;
+    return this._filter(element) !== NodeFilter.FILTER_REJECT;
   }
 
   /**
@@ -327,8 +370,9 @@ export class TreeWalkerItemCollection {
    *
    * @param {Element} node
    * @returns {number}
+   * @protected
    */
-  #filter(node) {
+  _filter(node) {
     if (
       node.hasAttribute("focusgroup") &&
       node.getAttribute(DatasetName.ITEM) !== this.id
@@ -347,7 +391,7 @@ export class TreeWalkerItemCollection {
       getParentElement(node),
       `[focusgroup]:not([${DatasetName.ITEM}="${this.id}"])`,
     );
-    if (closestForeignGroup && closestForeignGroup !== this.#owner) {
+    if (closestForeignGroup && closestForeignGroup !== this._owner) {
       return NodeFilter.FILTER_REJECT;
     }
 
@@ -359,20 +403,22 @@ export class TreeWalkerItemCollection {
   /**
    * @param {Element} node
    * @returns {boolean}
+   * @protected
    */
-  #isItemCandidate(node) {
+  _isItemCandidate(node) {
     return (
-      isKeyboardFocusable(node, this.#owner) &&
-      getClosestElement(getParentElement(node), "[focusgroup]") === this.#owner
+      this._isKeyboardFocusable(node) &&
+      getClosestElement(getParentElement(node), "[focusgroup]") === this._owner
     );
   }
 
   /**
    * @param {Element} node
    * @returns {boolean}
+   * @protected
    */
-  #isNestedGroupOwner(node) {
-    return node.hasAttribute("focusgroup") && node !== this.#owner;
+  _isNestedGroupOwner(node) {
+    return node.hasAttribute("focusgroup") && node !== this._owner;
   }
 
   /**
@@ -387,8 +433,9 @@ export class TreeWalkerItemCollection {
    *
    * @param {MutationRecord[]} records
    * @returns {FocusGroupUpdateInfo | null}
+   * @protected
    */
-  #classify(records) {
+  _classify(records) {
     const relevant = records.filter(
       (e) =>
         !(
@@ -396,7 +443,7 @@ export class TreeWalkerItemCollection {
           e.attributeName === "tabindex" &&
           ((e.target.hasAttribute(DatasetName.AUTHOR_TABINDEX) &&
             e.target.getAttribute(DatasetName.ITEM) !== this.id) ||
-            e.target === this.#owner)
+            e.target === this._owner)
         ),
     );
 
@@ -405,7 +452,7 @@ export class TreeWalkerItemCollection {
     }
 
     const definitionChanged = relevant.some(
-      (e) => e.target === this.#owner && e.attributeName === "focusgroup",
+      (e) => e.target === this._owner && e.attributeName === "focusgroup",
     );
 
     /** @type {Node[]} */
@@ -425,12 +472,12 @@ export class TreeWalkerItemCollection {
         e.target.hasAttribute(DatasetName.AUTHOR_TABINDEX) &&
         e.target.getAttribute(DatasetName.ITEM) === this.id
       ) {
-        authorTabindexChanges.push(/** @type {HTMLElement} */ (e.target));
+        authorTabindexChanges.push(this._authorTabindexChange(e));
       }
     }
 
     return {
-      definition: definitionChanged ? parseDefinition(this.#owner) : undefined,
+      definition: definitionChanged ? this._parseDefinition() : undefined,
       removedNodes,
       authorTabindexChanges,
     };

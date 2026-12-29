@@ -5,15 +5,15 @@
 
 import { nodeContains } from "./dom.js";
 
-class ShadowMutationObserver {
+export class ShadowMutationObserver {
   static #shadowObservers = new Set();
 
-  #root;
-  #options;
-  #callback;
-  #observer;
-  #subObservers;
-  #isObserving = false;
+  _root;
+  _options;
+  _callback;
+  _observer;
+  _subObservers;
+  _isObserving = false;
 
   static #overrideAttachShadow(win) {
     const origAttachShadow = win.Element.prototype.attachShadow;
@@ -26,7 +26,7 @@ class ShadowMutationObserver {
       const shadowRoot = origAttachShadow.call(this, options);
 
       for (const shadowObserver of ShadowMutationObserver.#shadowObservers) {
-        shadowObserver.#addSubObserver(shadowRoot);
+        shadowObserver._addSubObserver(shadowRoot);
       }
 
       return shadowRoot;
@@ -36,77 +36,84 @@ class ShadowMutationObserver {
   }
 
   constructor(callback) {
-    this.#callback = callback;
-    this.#observer = new MutationObserver(this.#callbackWrapper);
-    this.#subObservers = new Map();
+    this._callback = callback;
+    this._observer = new MutationObserver(this._callbackWrapper);
+    this._subObservers = new Map();
   }
 
-  #callbackWrapper = (mutations, observer) => {
+  // Delegates so subclasses can extend mutation handling.
+  _callbackWrapper = (mutations, observer) =>
+    this._handleMutations(mutations, observer);
+
+  _handleMutations(mutations, observer) {
+    this._trackShadows(mutations);
+    this._callback(mutations, observer);
+  }
+
+  _trackShadows(mutations) {
     for (const mutation of mutations) {
       if (mutation.type === "childList") {
         const removed = mutation.removedNodes;
         const added = mutation.addedNodes;
 
         for (let i = 0; i < removed.length; i++) {
-          this.#walkShadows(removed[i], true);
+          this._walkShadows(removed[i], true);
         }
 
         for (let i = 0; i < added.length; i++) {
-          this.#walkShadows(added[i]);
+          this._walkShadows(added[i]);
         }
       }
     }
+  }
 
-    this.#callback(mutations, observer);
-  };
-
-  #addSubObserver(shadowRoot) {
+  _addSubObserver(shadowRoot) {
     if (
-      !this.#options ||
-      !this.#callback ||
-      this.#subObservers.has(shadowRoot)
+      !this._options ||
+      !this._callback ||
+      this._subObservers.has(shadowRoot)
     ) {
       return;
     }
 
-    if (this.#options.subtree && nodeContains(this.#root, shadowRoot)) {
-      const subObserver = new MutationObserver(this.#callbackWrapper);
+    if (this._options.subtree && nodeContains(this._root, shadowRoot)) {
+      const subObserver = new MutationObserver(this._callbackWrapper);
 
-      this.#subObservers.set(shadowRoot, subObserver);
+      this._subObservers.set(shadowRoot, subObserver);
 
-      if (this.#isObserving) {
-        subObserver.observe(shadowRoot, this.#options);
+      if (this._isObserving) {
+        subObserver.observe(shadowRoot, this._options);
       }
 
-      this.#walkShadows(shadowRoot);
+      this._walkShadows(shadowRoot);
     }
   }
 
-  #removeSubObserver(shadowRoot) {
-    const observer = this.#subObservers.get(shadowRoot);
+  _removeSubObserver(shadowRoot) {
+    const observer = this._subObservers.get(shadowRoot);
 
     if (observer) {
       observer.disconnect();
-      this.#subObservers.delete(shadowRoot);
+      this._subObservers.delete(shadowRoot);
     }
 
-    if (!this.#subObservers.size) {
-      this.#subObservers.clear();
+    if (!this._subObservers.size) {
+      this._subObservers.clear();
     }
   }
 
   disconnect() {
-    this.#isObserving = false;
+    this._isObserving = false;
 
-    this.#options = {};
+    this._options = {};
 
     ShadowMutationObserver.#shadowObservers.delete(this);
 
-    for (const shadowRoot of this.#subObservers.keys()) {
-      this.#removeSubObserver(shadowRoot);
+    for (const shadowRoot of this._subObservers.keys()) {
+      this._removeSubObserver(shadowRoot);
     }
 
-    this.#observer.disconnect();
+    this._observer.disconnect();
   }
 
   observe(target, options) {
@@ -121,17 +128,17 @@ class ShadowMutationObserver {
     ShadowMutationObserver.#overrideAttachShadow(win);
     ShadowMutationObserver.#shadowObservers.add(this);
 
-    this.#root = target;
-    this.#options = options;
+    this._root = target;
+    this._options = options;
 
-    this.#isObserving = true;
+    this._isObserving = true;
 
-    this.#observer.observe(target, options);
+    this._observer.observe(target, options);
 
-    this.#walkShadows(target);
+    this._walkShadows(target);
   }
 
-  #walkShadows(target, remove) {
+  _walkShadows(target, remove) {
     const doc =
       target.nodeType === Node.DOCUMENT_NODE ? target : target.ownerDocument;
 
@@ -146,14 +153,9 @@ class ShadowMutationObserver {
 
       if (shadowRoot) {
         if (remove) {
-          const subObserver = this.#subObservers.get(shadowRoot);
-
-          if (subObserver) {
-            subObserver.disconnect();
-            this.#subObservers.delete(shadowRoot);
-          }
+          this._removeShadowObserver(shadowRoot);
         } else {
-          this.#addSubObserver(shadowRoot);
+          this._addSubObserver(shadowRoot);
         }
 
         return;
@@ -164,17 +166,12 @@ class ShadowMutationObserver {
       acceptNode: (node) => {
         if (node.nodeType === Node.ELEMENT_NODE) {
           if (remove) {
-            const subObserver = this.#subObservers.get(node);
-
-            if (subObserver) {
-              subObserver.disconnect();
-              this.#subObservers.delete(node);
-            }
+            this._removeShadowObserver(node);
           } else {
             const shadowRoot = node.shadowRoot;
 
             if (shadowRoot) {
-              this.#addSubObserver(shadowRoot);
+              this._addSubObserver(shadowRoot);
             }
           }
         }
@@ -186,10 +183,20 @@ class ShadowMutationObserver {
     walker.nextNode();
   }
 
-  takeRecords() {
-    const records = this.#observer.takeRecords();
+  /** @param {Node} key - A shadow root, or an element while walking. */
+  _removeShadowObserver(key) {
+    const subObserver = this._subObservers.get(key);
 
-    for (const subObserver of this.#subObservers.values()) {
+    if (subObserver) {
+      subObserver.disconnect();
+      this._subObservers.delete(key);
+    }
+  }
+
+  takeRecords() {
+    const records = this._observer.takeRecords();
+
+    for (const subObserver of this._subObservers.values()) {
       records.push(...subObserver.takeRecords());
     }
 
