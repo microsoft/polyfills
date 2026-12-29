@@ -75,7 +75,12 @@ if (hasDocument() && typeof MutationObserver !== "undefined") {
     removalObserver.observe(document.body, { childList: true, subtree: true });
     state.r = removalObserver;
   }
-  if (!state.g) {
+  // The stable entrypoint or an older bundle may already own `g`, bound to its
+  // own `polyfill()`. Replace it so owners added later get V2 behavior. Their
+  // existing instances keep working, and `r` sweeps them when removed.
+  // `?? 0` keeps this correct under Terser's `unsafe_comps`.
+  if ((state.gv ?? 0) < 2) {
+    state.g?.disconnect();
     // Observe shadow trees too: custom elements commonly render their
     // `focusgroup` element into a shadow root *after* the polyfill is
     // installed (e.g. Lit renders in a microtask following the upgrade), and
@@ -108,6 +113,7 @@ if (hasDocument() && typeof MutationObserver !== "undefined") {
       subtree: true,
     });
     state.g = observer;
+    state.gv = 2;
   }
 }
 

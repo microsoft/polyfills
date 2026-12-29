@@ -2,7 +2,7 @@
   "compilerOptions": {
     "noEmit": true,
     "strict": true,
-    "skipLibCheck": true,
+    "skipLibCheck": false,
     "target": "es2022",
     "module": "nodenext",
     "moduleResolution": "nodenext"

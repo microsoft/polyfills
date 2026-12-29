@@ -468,11 +468,13 @@ export class FocusGroup {
   }
 
   /**
-   * Handles focus moving to `target`. Subclasses also receive the event.
+   * Handles focus moving to `target`.
    * @protected
    * @param {HTMLElement} target
+   * @param {FocusEvent} [evt] - The focus event, for subclasses.
    */
-  _focusItem(target) {
+  // biome-ignore lint/correctness/noUnusedFunctionParameters: Used by subclasses.
+  _focusItem(target, evt) {
     if (!this._items.contains(target)) {
       return;
     }

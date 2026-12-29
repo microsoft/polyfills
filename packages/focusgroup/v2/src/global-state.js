@@ -13,6 +13,7 @@
 //   m: Map<HTMLElement, FocusGroup> — element → polyfilled FocusGroup.
 //   g: MutationObserver — singleton observer on `document.body` for
 //      auto-disconnect on removal and (when `b` is true) auto-polyfill on add.
+//   gv: number — protocol version of `g`; V2 replaces any `g` below 2.
 //   r: MutationObserver — current disconnected-owner sweep, installed even
 //      when a legacy bundle owns `g`.
 //   b: boolean — whether the global observer should also polyfill new nodes.
@@ -20,7 +21,7 @@
 //   w: {depth, roots, unindexed} — write batching and observer-root index.
 //   d: WeakMap<Element, FocusGroup> — current behavioral decoration owner.
 /**
- * @type {{ o: Set<MutationObserver>, p?: Set<import("./observable-item-collection.js").ObservableItemCollection>, m?: Map<HTMLElement, *>, g?: MutationObserver, r?: MutationObserver, b: boolean, c?: Map<HTMLElement, *>, d?: WeakMap<Element, import("./focusgroup.js").FocusGroup>, w?: {depth: number, roots: WeakMap<Element, Set<import("./observable-item-collection.js").ObservableItemCollection>>, unindexed: import("./observable-item-collection.js").ObservableItemCollection[]} }}
+ * @type {{ o: Set<MutationObserver>, p?: Set<import("./observable-item-collection.js").ObservableItemCollection>, m?: Map<HTMLElement, *>, g?: MutationObserver, gv?: number, r?: MutationObserver, b: boolean, c?: Map<HTMLElement, *>, d?: WeakMap<Element, import("./focusgroup.js").FocusGroup>, w?: {depth: number, roots: WeakMap<Element, Set<import("./observable-item-collection.js").ObservableItemCollection>>, unindexed: import("./observable-item-collection.js").ObservableItemCollection[]} }}
  * @global
  */
 globalThis.__FOCUSGROUP_POLYFILL__ ??= {

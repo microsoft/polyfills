@@ -6,6 +6,7 @@ import { state } from "./global-state.js";
 import {
   createMutationObserver,
   createTreeWalker,
+  nodeContains,
 } from "./shadow-utils/index.js";
 import { TreeWalkerItemCollection } from "./tree-walker-item-collection.js";
 import {
@@ -32,22 +33,26 @@ if (
     // a plain `MutationObserver` never sees those additions. The shadowless
     // build swaps this for a plain `MutationObserver`.
     const observer = createMutationObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.type !== "childList") {
-          continue;
-        }
-
-        for (const node of entry.removedNodes) {
-          if (elementPolyfillMap.has(node)) {
-            elementPolyfillMap.get(node)?.disconnect();
-            elementPolyfillMap.delete(node);
+      const removed = entries.flatMap((entry) => [...entry.removedNodes]);
+      if (removed.length) {
+        // Removed subtrees can contain tracked owners. Owners moved within the
+        // document are still connected, so they keep their instances.
+        for (const [owner, focusGroup] of elementPolyfillMap) {
+          if (
+            !owner.isConnected &&
+            removed.some((node) => nodeContains(node, owner))
+          ) {
+            focusGroup?.disconnect();
+            elementPolyfillMap.delete(owner);
           }
         }
+      }
 
-        if (!state.b) {
-          continue;
-        }
+      if (!state.b) {
+        return;
+      }
 
+      for (const entry of entries) {
         for (const node of entry.addedNodes) {
           if (node.nodeType === Node.ELEMENT_NODE) {
             polyfill(node);
