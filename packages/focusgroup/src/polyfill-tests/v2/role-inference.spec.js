@@ -20,7 +20,7 @@ test("grid role inference preserves button semantics", async ({ page }, {
   await expect(page.getByTestId("cell")).toHaveComputedRole("gridcell");
   // Exercise the shared helper as well as the grid's coordinate decorator.
   await page.getByTestId("button").evaluate(async (el) => {
-    const { inferRole } = await import("/build/utils.mjs");
+    const { inferRole } = await import("/build/v2/utils.mjs");
     inferRole(el, "grid", "child");
   });
   await expect(page.getByTestId("button")).not.toHaveAttribute("role");

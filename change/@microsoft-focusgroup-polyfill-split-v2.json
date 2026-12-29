@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Restore stable Focusgroup source and tests to the pre-V2 implementation, and expose grid, feed, and itemcontrols through separate unstable-v2 runtime and type exports.",
+  "packageName": "@microsoft/focusgroup-polyfill",
+  "email": "Copilot@users.noreply.github.com",
+  "dependentChangeType": "none"
+}

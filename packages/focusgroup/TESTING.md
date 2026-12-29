@@ -14,6 +14,24 @@ The project uses [Playwright](https://playwright.dev) for testing. There are two
 
 ## Prerequisites
 
+Stable source and tests match the tree before `53d8a15` (the grid-support
+commit). V2 implementation is under `src/v2/`, browser behavior tests under
+`tests/v2/`, and implementation regressions under `src/polyfill-tests/v2/`.
+The V2 tests load `unstable-v2` rather than the stable entrypoint. See
+[`tests/v2/README.md`](tests/v2/README.md) for native comparison and benchmarks.
+The demo also loads V2 so its feed and grid examples remain interactive.
+
+Run the stable and V2 suites together with `npm test`, or select just V2:
+
+```sh
+npm test -- --project=chromium 'tests/v2/' 'src/v2/'
+```
+
+Both entrypoints reuse unchanged shadow DOM traversal and utility functions.
+V2 keeps its changed classes, observer protocol, and native-support policy
+separate: the stable classes use private state, so subclassing them would
+require changing V1 to accommodate V2.
+
 1. Install the repo if you haven’t:
 
     ```sh

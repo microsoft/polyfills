@@ -76,7 +76,9 @@ for (const order of ["legacy-first", "current-first"]) {
               : ["current", "legacy"];
           for (const version of versions) {
             const { polyfill } = await import(
-              version === "legacy" ? "/legacy-focusgroup.mjs" : `/build/${file}`
+              version === "legacy"
+                ? "/legacy-focusgroup.mjs"
+                : `/build/${file.replace("index", "unstable-v2")}`
             );
             const owner = document.querySelector(`[data-testid="${version}"]`);
             owner.setAttribute(
@@ -159,7 +161,9 @@ for (const order of ["legacy-first", "current-first"]) {
           );
           for (const version of versions) {
             const module = await import(
-              version === "legacy" ? "/legacy-focusgroup.mjs" : `/build/${file}`
+              version === "legacy"
+                ? "/legacy-focusgroup.mjs"
+                : `/build/${file.replace("index", "unstable-v2")}`
             );
             module.polyfill(
               version === "current" ? owner : document.getElementById("legacy"),
@@ -238,7 +242,9 @@ for (const order of ["legacy-first", "current-first"]) {
           ? ["legacy", "current"]
           : ["current", "legacy"]) {
           const { polyfill } = await import(
-            version === "legacy" ? "/legacy-focusgroup.mjs" : `/build/${file}`
+            version === "legacy"
+              ? "/legacy-focusgroup.mjs"
+              : `/build/${file.replace("index", "unstable-v2")}`
           );
           const el = document.querySelector(
             `[data-testid="${version === "legacy" ? "toolbar" : "feed"}"]`,

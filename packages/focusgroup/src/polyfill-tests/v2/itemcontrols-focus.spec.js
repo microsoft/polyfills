@@ -113,8 +113,8 @@ for (const late of [false, true]) {
         {
           markup: toolbar,
           specifier: project.name.endsWith("Shadowless")
-            ? "/build/index-shadowless.mjs"
-            : "/build/index.mjs",
+            ? "/build/unstable-v2-shadowless.mjs"
+            : "/build/unstable-v2.mjs",
         },
       );
     }

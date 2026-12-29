@@ -29,8 +29,8 @@ for (const mode of ["force", "transition", "native"]) {
       {
         mode,
         specifier: project.name.endsWith("Shadowless")
-          ? "/build/index-shadowless.mjs"
-          : "/build/index.mjs",
+          ? "/build/unstable-v2-shadowless.mjs"
+          : "/build/unstable-v2.mjs",
       },
     );
     if (mode === "native") {

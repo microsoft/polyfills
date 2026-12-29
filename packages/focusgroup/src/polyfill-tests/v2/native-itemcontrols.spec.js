@@ -52,8 +52,8 @@ test("native toolbar without itemcontrols uses the modifier polyfill", async ({
     },
     {
       specifier: testInfo.project.name.endsWith("Shadowless")
-        ? "/build/index-shadowless.mjs"
-        : "/build/index.mjs",
+        ? "/build/unstable-v2-shadowless.mjs"
+        : "/build/unstable-v2.mjs",
       stubbed: detection.stubbed,
     },
   );
@@ -109,8 +109,8 @@ test("removing noitemcontrols hands off to native and toggling back reinstalls o
         .setAttribute("focusgroup", "toolbar noitemcontrols");
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   const owner = page.getByTestId("owner");
   await expect(owner).toHaveComputedRole("toolbar");
@@ -142,8 +142,8 @@ test("itemcontrols on a V1 behavior is polyfilled despite native support unless 
   page,
 }, { project }) => {
   const specifier = project.name.endsWith("Shadowless")
-    ? "/build/index-shadowless.mjs"
-    : "/build/index.mjs";
+    ? "/build/unstable-v2-shadowless.mjs"
+    : "/build/unstable-v2.mjs";
   for (const { attr, allowNative, polyfilled } of [
     { attr: "toolbar itemcontrols", allowNative: false, polyfilled: true },
     { attr: "toolbar noitemcontrols", allowNative: false, polyfilled: true },

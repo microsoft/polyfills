@@ -100,7 +100,7 @@ test("1000-article feed with nested toolbars reconciles in linear time", async (
   );
   await page.getByTestId("item-500").focus();
   const results = await page.evaluate(async () => {
-    const { polyfill } = await import("/build/index.mjs");
+    const { polyfill } = await import("/build/unstable-v2.mjs");
     const article = (id) => `
       <article tabindex="0">
         Article ${id}

@@ -279,7 +279,7 @@ test("shadow observers stop reporting slot assignments after disconnect @shadow"
   expect(
     await page.evaluate(async () => {
       const { createMutationObserver } = await import(
-        "/build/shadow-utils/mutation-observer.mjs"
+        "/build/v2/shadow-utils/mutation-observer.mjs"
       );
       let notifications = 0;
       const owner = document
@@ -337,7 +337,7 @@ test("assigned subtree observers drain records and release subscriptions @shadow
   await setupPage(page, project, "<x-host></x-host>");
   const results = await page.evaluate(async () => {
     const { createMutationObserver } = await import(
-      "/src/shadow-utils/mutation-observer.js"
+      "/src/v2/shadow-utils/mutation-observer.js"
     );
     const host = document.querySelector("x-host");
     const root = host.attachShadow({ mode: "open" });

@@ -10,7 +10,7 @@ test("suppressed authored tabindex parsing matches the browser", async ({
   await setupPage(page, project, "<main></main>");
   expect(
     await page.evaluate(async () => {
-      const { isKeyboardFocusable } = await import("/build/utils.mjs");
+      const { isKeyboardFocusable } = await import("/build/v2/utils.mjs");
       const mismatches = [];
       for (const tag of ["a", "button", "div"]) {
         for (const value of [
@@ -57,7 +57,7 @@ test("itemcontrols defaults belong to behavior config, not behavior tokens", asy
   expect(
     await page.evaluate(async () => {
       const { BehaviorMap, BehaviorToken } = await import(
-        "/build/constants.mjs"
+        "/build/v2/constants.mjs"
       );
       return {
         feed: BehaviorMap.feed.itemControls,
@@ -140,8 +140,8 @@ test("model-backed item controls need no DOM discovery", async ({ page }, {
       }
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   await page.locator("#one").focus();
   await pressTab(page, project);

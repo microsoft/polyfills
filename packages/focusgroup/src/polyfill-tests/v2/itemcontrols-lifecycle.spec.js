@@ -106,8 +106,8 @@ test("native behavior selected before installation releases its reservation", as
       return reserved;
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   expect(reserved).toBe(true);
   await expect(page.getByTestId("one")).not.toHaveAttribute("data-fg-item");
@@ -223,8 +223,8 @@ test("disconnect() is safe on deferred and already disconnected instances", asyn
       return errors;
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   expect(errors).toEqual([]);
 });
@@ -238,7 +238,9 @@ test("an invalidated grid clears its lookup indexes", async ({ page }, {
     `<table id="grid"><tbody><tr><td><button id="first">A</button></td><td><button>B</button></td></tr></tbody></table>`,
   );
   const result = await page.evaluate(async () => {
-    const { GridItemCollection } = await import("/src/grid-item-collection.js");
+    const { GridItemCollection } = await import(
+      "/src/v2/grid-item-collection.js"
+    );
     const owner = document.getElementById("grid");
     const collection = new GridItemCollection(owner, false);
     const first = document.getElementById("first");
@@ -275,8 +277,8 @@ for (const detachBeforeInit of [false, true]) {
   }, { project }) => {
     await setupPage(page, project, `<main id="host"></main>`);
     const specifier = project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs";
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs";
     await page.evaluate(
       async ({ detachBeforeInit, specifier }) => {
         const frame = () =>
@@ -358,8 +360,8 @@ test("nested removed groups restore authored items before reinsertion", async ({
       return result;
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   expect(state).toEqual({ markers: 0, first: "0", second: null });
   await expect(page.getByTestId("two")).toHaveAttribute("data-fg-item");
@@ -436,8 +438,8 @@ for (const behavior of ["feed", "grid manual"]) {
         return result;
       },
       project.name.endsWith("Shadowless")
-        ? "/build/index-shadowless.mjs"
-        : "/build/index.mjs",
+        ? "/build/unstable-v2-shadowless.mjs"
+        : "/build/unstable-v2.mjs",
     );
     expect(detached).toEqual({
       owners: 0,

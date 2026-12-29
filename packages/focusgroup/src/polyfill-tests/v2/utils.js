@@ -3,9 +3,9 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { setupPage as setupBehaviorPage } from "../../tests/utils.js";
+import { setupPage as setupBehaviorPage } from "../../../tests/v2/utils.js";
 
-export { expect, pressTab } from "../../tests/utils.js";
+export { expect, pressTab } from "../../../tests/v2/utils.js";
 
 export async function setupPage(page, project, html) {
   await routeTestBuild(page);
