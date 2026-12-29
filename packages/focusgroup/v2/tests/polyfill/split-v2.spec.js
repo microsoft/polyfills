@@ -63,7 +63,7 @@ test("every stable and V2 export resolves to its own API and declarations", asyn
   for (const fixture of ["tsconfig.stable.json", "tsconfig.json"]) {
     await execute(
       "tsc",
-      ["--project", resolve(root, "tests/v2/types", fixture)],
+      ["--project", resolve(root, "v2/tests/types", fixture)],
       { cwd: root },
     );
   }
@@ -113,7 +113,7 @@ test("V2 support detection and tokenization do not change stable behavior", asyn
   await page.goto("/test.html");
   const result = await page.evaluate(async () => {
     const stable = await import("/src/utils.js");
-    const v2 = await import("/src/v2/utils.js");
+    const v2 = await import("/v2/src/utils.js");
     Object.defineProperty(HTMLElement.prototype, "focusGroup", {
       configurable: true,
       value: {},

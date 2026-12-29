@@ -4,7 +4,8 @@ not yet covered there:
 https://github.com/web-platform-tests/wpt/blob/master/html/interaction/focus/focusgroup/
 
 These suites load the opt-in `unstable-v2` entrypoint. Stable V1 suites remain
-in the parent directory and load the default entrypoint.
+in the [top-level `tests/` directory](../../tests/) and load the default
+entrypoint.
 
 `itemcontrols.spec.js` checks actual Tab/Shift+Tab entry, active-item controls,
 `noitemcontrols`, nested control eligibility, and grid roles after mutations.
@@ -14,7 +15,7 @@ Run the same E2E fixtures without importing any polyfill to compare with a nativ
 implementation (requires a Canary installation with focusgroup enabled):
 
 ```sh
-FOCUSGROUP_NATIVE_ONLY=1 npm test -- --project="Google Chrome Canary" 'tests/v2/'
+FOCUSGROUP_NATIVE_ONLY=1 npm test -- --project="Google Chrome Canary" 'v2/tests/'
 ```
 
 Native-only mode does not replace feature detection or relax expectations.
@@ -51,7 +52,7 @@ buttons, which Safari otherwise skips.
 
 ## Polyfill implementation regressions
 
-Implementation-specific tests live in [`../../src/polyfill-tests/v2`](../../src/polyfill-tests/v2/),
+Implementation-specific tests live in [`polyfill/`](polyfill/),
 separately from these browser-behavior fixtures. Their shared setup deliberately
 disables native support detection so even Canary tests the polyfill itself;
 native feature-policy tests install their own support matrices with own-property
@@ -124,7 +125,7 @@ serve its emitted modules without modifying the checkout.
 Run the isolated Chromium mutation benchmark from this package:
 
 ```sh
-npm test -- --project=chromium src/polyfill-tests/v2/itemcontrols-performance.spec.js --workers=1 --repeat-each=3 --reporter=line
+npm test -- --project=chromium v2/tests/polyfill/itemcontrols-performance.spec.js --workers=1 --repeat-each=3 --reporter=line
 ```
 
 The fixture has 1,000 articles and opted-out buttons. Each of the class and inline

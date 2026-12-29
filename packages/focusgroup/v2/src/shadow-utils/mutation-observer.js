@@ -3,7 +3,7 @@
 
 /** @see https://github.com/microsoft/tabster/tree/master/src/Shadowdomize */
 
-import { nodeContains } from "../../shadow-utils/dom.js";
+import { nodeContains } from "../../../src/shadow-utils/dom.js";
 
 class ShadowMutationObserver {
   static #shadowObservers = new Set();

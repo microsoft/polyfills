@@ -9,9 +9,9 @@
     "lib": ["es2022", "dom"],
     "strict": false,
     "skipLibCheck": true,
-    "rootDir": "src",
+    "rootDir": ".",
     "outDir": "build/types"
   },
-  "include": ["src/**/*.js"],
-  "exclude": ["src/**/*.spec.js", "src/polyfill-tests"]
+  "include": ["src/**/*.js", "v2/src/**/*"],
+  "exclude": ["src/**/*.spec.js"]
 }

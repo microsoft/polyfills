@@ -11,7 +11,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns true if element has contenteditable=true", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const div = Object.assign(document.createElement("div"), {
           contentEditable: "true",
         });
@@ -29,7 +29,7 @@ test.describe("isKeyboardFocusable()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const div = Object.assign(document.createElement("div"), {
           contentEditable: "plaintext-only",
         });
@@ -47,7 +47,7 @@ test.describe("isKeyboardFocusable()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const element = Object.assign(document.createElement("div"), {
           contentEditable: "false",
         });
@@ -62,7 +62,7 @@ test.describe("isKeyboardFocusable()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const element = Object.assign(document.createElement("div"), {
           contentEditable: "false",
           tabIndex: 0,
@@ -78,7 +78,7 @@ test.describe("isKeyboardFocusable()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const element = document.createElement("button");
         document.body.append(element);
         return isKeyboardFocusable(element);
@@ -89,7 +89,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns true for element with tabindex=0", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const element = Object.assign(document.createElement("div"), {
           tabIndex: 0,
         });
@@ -102,7 +102,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false for element with tabindex=-1", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const element = Object.assign(document.createElement("div"), {
           tabIndex: -1,
         });
@@ -115,7 +115,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false if element is disabled", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("button");
         el.disabled = true;
         document.body.append(el);
@@ -127,7 +127,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false if element has disabled attribute", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.tabIndex = 0;
         el.setAttribute("disabled", "");
@@ -140,7 +140,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false for anchor without href", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("a");
         document.body.append(el);
         return isKeyboardFocusable(el);
@@ -149,7 +149,7 @@ test.describe("isKeyboardFocusable()", () => {
 
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("a");
         el.tabIndex = 0;
         document.body.append(el);
@@ -161,7 +161,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns true for anchor with href", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("a");
         el.href = "#";
         document.body.append(el);
@@ -173,7 +173,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false if element is inert", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("button");
         el.inert = true;
         document.body.append(el);
@@ -185,7 +185,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false if element is hidden", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("button");
         el.hidden = true;
         document.body.append(el);
@@ -199,7 +199,7 @@ test.describe("isKeyboardFocusable()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.hidden = true;
         const child = document.createElement("button");
@@ -213,7 +213,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false for input type=hidden", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("input");
         el.type = "hidden";
         document.body.append(el);
@@ -225,7 +225,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns false for audio without controls", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("audio");
         el.tabIndex = 0;
         document.body.append(el);
@@ -237,7 +237,7 @@ test.describe("isKeyboardFocusable()", () => {
   test("returns true for audio with controls", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("audio");
         el.controls = true;
         document.body.append(el);
@@ -251,8 +251,8 @@ test.describe("isKeyboardFocusable()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { DatasetName } = await import("/src/v2/constants.js");
-        const { isKeyboardFocusable } = await import("/src/v2/utils.js");
+        const { DatasetName } = await import("/v2/src/constants.js");
+        const { isKeyboardFocusable } = await import("/v2/src/utils.js");
         const el = document.createElement("button");
         el.setAttribute(DatasetName.AUTHOR_TABINDEX, "0");
         document.body.append(el);
@@ -272,7 +272,7 @@ test.describe("isSegmentor()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isSegmentor } = await import("/src/v2/utils.js");
+        const { isSegmentor } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.tabIndex = 0;
         el.setAttribute("focusgroup", "none");
@@ -287,7 +287,7 @@ test.describe("isSegmentor()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isSegmentor } = await import("/src/v2/utils.js");
+        const { isSegmentor } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.tabIndex = 0;
         el.setAttribute("focusgroup", "");
@@ -302,7 +302,7 @@ test.describe("isSegmentor()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isSegmentor } = await import("/src/v2/utils.js");
+        const { isSegmentor } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.setAttribute("focusgroup", "");
         const child = document.createElement("button");
@@ -318,7 +318,7 @@ test.describe("isSegmentor()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isSegmentor } = await import("/src/v2/utils.js");
+        const { isSegmentor } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.setAttribute("focusgroup", "");
         const child = document.createElement("span");
@@ -334,7 +334,7 @@ test.describe("isSegmentor()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isSegmentor } = await import("/src/v2/utils.js");
+        const { isSegmentor } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.setAttribute("focusgroup", "");
         document.body.append(el);
@@ -348,7 +348,7 @@ test.describe("isSegmentor()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isSegmentor } = await import("/src/v2/utils.js");
+        const { isSegmentor } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.tabIndex = 0;
         el.setAttribute("focusgroup", "inline none");
@@ -363,7 +363,7 @@ test.describe("isSegmentor()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isSegmentor } = await import("/src/v2/utils.js");
+        const { isSegmentor } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.setAttribute("focusgroup", "");
         const wrapper = document.createElement("div");
@@ -387,7 +387,7 @@ test.describe("inferRole()", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("div");
       inferRole(el, "tablist", "owner");
       return {
@@ -403,7 +403,7 @@ test.describe("inferRole()", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("span");
       inferRole(el, "tablist", "child");
       return {
@@ -417,7 +417,7 @@ test.describe("inferRole()", () => {
 
   test("does not overwrite author-defined role", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("div");
       el.setAttribute("role", "navigation");
       inferRole(el, "tablist", "owner");
@@ -432,7 +432,7 @@ test.describe("inferRole()", () => {
 
   test("overwrites previously inferred role", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("div");
       inferRole(el, "tablist", "owner");
       inferRole(el, "menu", "owner");
@@ -449,7 +449,7 @@ test.describe("inferRole()", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("div");
       inferRole(el, "tablist", "owner");
       inferRole(el, "none", "owner");
@@ -464,7 +464,7 @@ test.describe("inferRole()", () => {
 
   test("no-op when no mapped role and no inferred role", async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("div");
       inferRole(el, "none", "owner");
       return {
@@ -480,7 +480,7 @@ test.describe("inferRole()", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("span");
       inferRole(el, "toolbar", "child");
       return {
@@ -496,7 +496,7 @@ test.describe("inferRole()", () => {
     page,
   }) => {
     const result = await page.evaluate(async () => {
-      const { inferRole } = await import("/src/v2/utils.js");
+      const { inferRole } = await import("/v2/src/utils.js");
       const el = document.createElement("span");
       inferRole(el, "tablist", "child");
       inferRole(el, "toolbar", "child");
@@ -642,7 +642,7 @@ test.describe("getNavigationDirection()", () => {
   function evaluate(page, { eventInit, ownerStyle, axis }) {
     return page.evaluate(
       async ({ eventInit, ownerStyle, axis }) => {
-        const { getNavigationDirection } = await import("/src/v2/utils.js");
+        const { getNavigationDirection } = await import("/v2/src/utils.js");
         const owner = document.createElement("div");
 
         document.body.appendChild(owner);
@@ -721,7 +721,7 @@ test.describe("getNavigationDirection()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { getNavigationDirection } = await import("/src/v2/utils.js");
+        const { getNavigationDirection } = await import("/v2/src/utils.js");
         const owner = document.createElement("div");
         const input = document.createElement("input");
         owner.append(input);
@@ -741,7 +741,7 @@ test.describe("getNavigationDirection()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { getNavigationDirection } = await import("/src/v2/utils.js");
+        const { getNavigationDirection } = await import("/v2/src/utils.js");
         const owner = document.createElement("div");
         const input = document.createElement("input");
         owner.append(input);
@@ -763,7 +763,7 @@ test.describe("getNavigationDirection()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { getNavigationDirection } = await import("/src/v2/utils.js");
+        const { getNavigationDirection } = await import("/v2/src/utils.js");
         const owner = document.createElement("div");
         const input = document.createElement("input");
         owner.append(input);
@@ -788,7 +788,7 @@ test.describe("parseDefinition()", () => {
 
   function parse(page, attr) {
     return page.evaluate(async (attr) => {
-      const { parseDefinition } = await import("/src/v2/utils.js");
+      const { parseDefinition } = await import("/v2/src/utils.js");
       const el = document.createElement("div");
       if (attr !== null) {
         el.setAttribute("focusgroup", attr);
@@ -908,7 +908,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns false for null/undefined", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         return [isKeyConflictElement(null), isKeyConflictElement(undefined)];
       }),
     ).toEqual([false, false]);
@@ -917,7 +917,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns false for non-element nodes (text node)", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         return isKeyConflictElement(document.createTextNode("hi"));
       }),
     ).toBe(false);
@@ -926,7 +926,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns true for text <input>", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         const el = document.createElement("input");
         el.type = "text";
         return isKeyConflictElement(el);
@@ -939,7 +939,7 @@ test.describe("isKeyConflictElement()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         const checkbox = document.createElement("input");
         checkbox.type = "checkbox";
         const radio = document.createElement("input");
@@ -952,7 +952,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns true for <textarea> and <select>", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         return [
           isKeyConflictElement(document.createElement("textarea")),
           isKeyConflictElement(document.createElement("select")),
@@ -964,7 +964,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns true for a contentEditable element", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         el.contentEditable = "true";
         document.body.append(el);
@@ -976,7 +976,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns true for <audio>/<video> with controls", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         const audio = document.createElement("audio");
         audio.controls = true;
         const video = document.createElement("video");
@@ -991,7 +991,7 @@ test.describe("isKeyConflictElement()", () => {
   }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         return [
           isKeyConflictElement(document.createElement("audio")),
           isKeyConflictElement(document.createElement("video")),
@@ -1003,7 +1003,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns true for <iframe> and <object>", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         return [
           isKeyConflictElement(document.createElement("iframe")),
           isKeyConflictElement(document.createElement("object")),
@@ -1015,7 +1015,7 @@ test.describe("isKeyConflictElement()", () => {
   test("returns false for ordinary elements", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { isKeyConflictElement } = await import("/src/v2/utils.js");
+        const { isKeyConflictElement } = await import("/v2/src/utils.js");
         return [
           isKeyConflictElement(document.createElement("div")),
           isKeyConflictElement(document.createElement("span")),
@@ -1035,7 +1035,7 @@ test.describe("hasGenericRole()", () => {
   test("returns true for <div>", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { hasGenericRole } = await import("/src/v2/utils.js");
+        const { hasGenericRole } = await import("/v2/src/utils.js");
         const el = document.createElement("div");
         document.body.append(el);
         return hasGenericRole(el);
@@ -1046,7 +1046,7 @@ test.describe("hasGenericRole()", () => {
   test("returns true for <span>", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { hasGenericRole } = await import("/src/v2/utils.js");
+        const { hasGenericRole } = await import("/v2/src/utils.js");
         const el = document.createElement("span");
         document.body.append(el);
         return hasGenericRole(el);
@@ -1057,7 +1057,7 @@ test.describe("hasGenericRole()", () => {
   test("returns true for custom elements", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { hasGenericRole } = await import("/src/v2/utils.js");
+        const { hasGenericRole } = await import("/v2/src/utils.js");
         const el = document.createElement("my-widget");
         document.body.append(el);
         return hasGenericRole(el);
@@ -1068,7 +1068,7 @@ test.describe("hasGenericRole()", () => {
   test("returns false for <button>", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { hasGenericRole } = await import("/src/v2/utils.js");
+        const { hasGenericRole } = await import("/v2/src/utils.js");
         const el = document.createElement("button");
         document.body.append(el);
         return hasGenericRole(el);
@@ -1079,7 +1079,7 @@ test.describe("hasGenericRole()", () => {
   test("returns false for <a> with href", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { hasGenericRole } = await import("/src/v2/utils.js");
+        const { hasGenericRole } = await import("/v2/src/utils.js");
         const el = document.createElement("a");
         el.href = "#";
         document.body.append(el);
@@ -1091,7 +1091,7 @@ test.describe("hasGenericRole()", () => {
   test("returns false for <nav>", async ({ page }) => {
     expect(
       await page.evaluate(async () => {
-        const { hasGenericRole } = await import("/src/v2/utils.js");
+        const { hasGenericRole } = await import("/v2/src/utils.js");
         const el = document.createElement("nav");
         document.body.append(el);
         return hasGenericRole(el);

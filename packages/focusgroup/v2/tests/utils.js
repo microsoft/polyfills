@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-export { expect } from "../utils.js";
+export { expect } from "../../tests/utils.js";
 
 /**
  * Navigate to the dev server, set the page HTML, and apply the focusgroup polyfill.

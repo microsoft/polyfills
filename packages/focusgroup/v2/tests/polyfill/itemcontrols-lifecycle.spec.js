@@ -239,7 +239,7 @@ test("an invalidated grid clears its lookup indexes", async ({ page }, {
   );
   const result = await page.evaluate(async () => {
     const { GridItemCollection } = await import(
-      "/src/v2/grid-item-collection.js"
+      "/v2/src/grid-item-collection.js"
     );
     const owner = document.getElementById("grid");
     const collection = new GridItemCollection(owner, false);

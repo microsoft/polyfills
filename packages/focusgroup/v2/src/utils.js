@@ -1,7 +1,11 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { hasDocument, hasGenericRole, isKeyConflictElement } from "../utils.js";
+import {
+  hasDocument,
+  hasGenericRole,
+  isKeyConflictElement,
+} from "../../src/utils.js";
 import {
   BEHAVIOR_TOKENS,
   BehaviorMap,

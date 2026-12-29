@@ -240,7 +240,7 @@ The minimum surface is `items()`, `first()`, `last()`, `next()`, `previous()`, a
 For `definition.itemcontrols: true`, import `FocusGroup` from
 `@microsoft/focusgroup-polyfill/unstable-v2` and supply the optional `controls`
 adapter. Its collection contract is documented in
-[`src/v2/focusgroup-items.js`](./src/v2/focusgroup-items.js):
+[`v2/src/focusgroup-items.js`](./v2/src/focusgroup-items.js):
 
 ```js
 itemCollection.controls = {

@@ -1,13 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import { posix, resolve as resolvePath } from "node:path";
 
-const src = (path) => resolvePath(import.meta.dirname, path);
+const packagePath = (path) => resolvePath(import.meta.dirname, path);
 
 const entries = {
-  index: src("src/index.js"),
-  "unstable-v2": src("src/v2/index.js"),
+  index: packagePath("src/index.js"),
+  "unstable-v2": packagePath("v2/src/index.js"),
 };
-const shadowlessUtils = src("src/shadow-utils/index-shadowless.js");
+const shadowlessUtils = packagePath("src/shadow-utils/index-shadowless.js");
 
 /** @returns {import("vite").Plugin} */
 function stripPureAnnotations() {
@@ -157,12 +157,13 @@ export default ({ mode }) => {
           : {
               output: {
                 preserveModules: true,
-                preserveModulesRoot: "src",
+                preserveModulesRoot: import.meta.dirname,
                 entryFileNames: (chunk) => {
-                  const name = chunk.name.endsWith(variant)
-                    ? chunk.name
-                    : `${chunk.name}${variant}`;
-                  return `${name}.mjs`;
+                  // Keep the emitted paths independent of the source layout.
+                  const name = chunk.name
+                    .replace(/^src\//, "")
+                    .replace(/^v2\/src\//, "v2/");
+                  return `${name.endsWith(variant) ? name : `${name}${variant}`}.mjs`;
                 },
               },
             }),

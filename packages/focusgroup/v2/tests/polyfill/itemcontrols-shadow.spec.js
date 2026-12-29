@@ -337,7 +337,7 @@ test("assigned subtree observers drain records and release subscriptions @shadow
   await setupPage(page, project, "<x-host></x-host>");
   const results = await page.evaluate(async () => {
     const { createMutationObserver } = await import(
-      "/src/v2/shadow-utils/mutation-observer.js"
+      "/v2/src/shadow-utils/mutation-observer.js"
     );
     const host = document.querySelector("x-host");
     const root = host.attachShadow({ mode: "open" });

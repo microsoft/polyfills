@@ -5,6 +5,6 @@ export {
   getClosestElement,
   getParentElement,
   nodeContains,
-} from "../../shadow-utils/dom.js";
-export { createTreeWalker } from "../../shadow-utils/tree-walker.js";
+} from "../../../src/shadow-utils/dom.js";
+export { createTreeWalker } from "../../../src/shadow-utils/tree-walker.js";
 export { createMutationObserver } from "./mutation-observer.js";

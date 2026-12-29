@@ -4,9 +4,9 @@
 import {
   BehaviorMap as StableBehaviorMap,
   BehaviorToken as StableBehaviorToken,
-} from "../constants.js";
+} from "../../src/constants.js";
 
-export { DatasetName } from "../constants.js";
+export { DatasetName } from "../../src/constants.js";
 
 /** @enum {string} */
 export const BehaviorToken = {

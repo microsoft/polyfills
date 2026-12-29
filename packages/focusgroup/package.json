@@ -33,54 +33,54 @@
   "type": "module",
   "sideEffects": false,
   "module": "./build/index.mjs",
-  "types": "./build/types/index.d.ts",
+  "types": "./build/types/src/index.d.ts",
   "exports": {
     ".": {
-      "types": "./build/types/index.d.ts",
+      "types": "./build/types/src/index.d.ts",
       "default": "./build/index.mjs"
     },
     "./minified": {
-      "types": "./build/types/index.d.ts",
+      "types": "./build/types/src/index.d.ts",
       "default": "./build/index.min.mjs"
     },
     "./unminified": {
-      "types": "./build/types/index.d.ts",
+      "types": "./build/types/src/index.d.ts",
       "default": "./build/index.mjs"
     },
     "./shadowless": {
-      "types": "./build/types/index.d.ts",
+      "types": "./build/types/src/index.d.ts",
       "default": "./build/index-shadowless.mjs"
     },
     "./shadowless-minified": {
-      "types": "./build/types/index.d.ts",
+      "types": "./build/types/src/index.d.ts",
       "default": "./build/index-shadowless.min.mjs"
     },
     "./shadowless-unminified": {
-      "types": "./build/types/index.d.ts",
+      "types": "./build/types/src/index.d.ts",
       "default": "./build/index-shadowless.mjs"
     },
     "./unstable-v2": {
-      "types": "./build/types/v2/index.d.ts",
+      "types": "./build/types/v2/src/index.d.ts",
       "default": "./build/unstable-v2.mjs"
     },
     "./unstable-v2/minified": {
-      "types": "./build/types/v2/index.d.ts",
+      "types": "./build/types/v2/src/index.d.ts",
       "default": "./build/unstable-v2.min.mjs"
     },
     "./unstable-v2/unminified": {
-      "types": "./build/types/v2/index.d.ts",
+      "types": "./build/types/v2/src/index.d.ts",
       "default": "./build/unstable-v2.mjs"
     },
     "./unstable-v2/shadowless": {
-      "types": "./build/types/v2/index.d.ts",
+      "types": "./build/types/v2/src/index.d.ts",
       "default": "./build/unstable-v2-shadowless.mjs"
     },
     "./unstable-v2/shadowless-minified": {
-      "types": "./build/types/v2/index.d.ts",
+      "types": "./build/types/v2/src/index.d.ts",
       "default": "./build/unstable-v2-shadowless.min.mjs"
     },
     "./unstable-v2/shadowless-unminified": {
-      "types": "./build/types/v2/index.d.ts",
+      "types": "./build/types/v2/src/index.d.ts",
       "default": "./build/unstable-v2-shadowless.mjs"
     }
   },
