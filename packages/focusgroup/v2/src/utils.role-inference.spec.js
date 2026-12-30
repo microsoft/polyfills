@@ -2,12 +2,12 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, setupPage } from "./utils.js";
+import { expect, setupPolyfillPage } from "../tests/utils.js";
 
 test("grid role inference preserves button semantics", async ({ page }, {
   project,
 }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -20,7 +20,7 @@ test("grid role inference preserves button semantics", async ({ page }, {
   await expect(page.getByTestId("cell")).toHaveComputedRole("gridcell");
   // Exercise the shared helper as well as the grid's coordinate decorator.
   await page.getByTestId("button").evaluate(async (el) => {
-    const { inferRole } = await import("/build/utils.mjs");
+    const { inferRole } = await import("/build/v2/utils.mjs");
     inferRole(el, "grid", "child");
   });
   await expect(page.getByTestId("button")).not.toHaveAttribute("role");
@@ -32,7 +32,7 @@ test("grid role inference preserves button semantics", async ({ page }, {
 test("nested owner role survives parent reconciliation and teardown", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="feed" id="feed">

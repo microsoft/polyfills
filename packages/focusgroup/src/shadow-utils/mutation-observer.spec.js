@@ -330,3 +330,68 @@ test("should not fire callbacks for a removed shadow host", async ({
 
   expect(result).toBe(0);
 });
+
+for (const { name, remove } of [
+  { name: "a wrapper of the host", remove: "host-wrapper" },
+  { name: "a host with a nested shadow root", remove: "host" },
+]) {
+  test(`should not fire callbacks after removing ${name}`, async ({ page }) => {
+    await page.setContent(`
+      <div id="root">
+        <div id="host-wrapper">
+          <div id="host">
+            <template shadowrootmode="open">
+              <div id="shadow-container"></div>
+              <div id="nested-host">
+                <template shadowrootmode="open">
+                  <div id="nested-container"></div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    `);
+
+    const result = await page.evaluate(async (remove) => {
+      const { createMutationObserver } = await import(
+        "/src/shadow-utils/mutation-observer.js"
+      );
+
+      const added = [];
+      const observer = createMutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            added.push(node.id);
+          }
+        }
+      });
+      observer.observe(document.getElementById("root"), {
+        childList: true,
+        subtree: true,
+      });
+
+      const shadowRoot = document.getElementById("host").shadowRoot;
+      const containers = [
+        shadowRoot.getElementById("shadow-container"),
+        shadowRoot
+          .getElementById("nested-host")
+          .shadowRoot.getElementById("nested-container"),
+      ];
+      document.getElementById(remove).remove();
+      await new Promise((r) => setTimeout(r, 50));
+      added.length = 0;
+
+      for (const [i, container] of containers.entries()) {
+        const child = document.createElement("span");
+        child.id = `after-removal-${i}`;
+        container.appendChild(child);
+      }
+      await new Promise((r) => setTimeout(r, 100));
+      observer.disconnect();
+      return added;
+    }, remove);
+
+    expect(result).toEqual([]);
+  });
+}

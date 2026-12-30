@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPolyfillPage } from "../tests/utils.js";
 
 const items = `
   <div tabindex="0" data-testid="one">One
@@ -15,7 +15,7 @@ const items = `
 test("reverse grid entry activates controls before the next Tab", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `<div focusgroup="grid manual"><div focusgrouprow>${items}</div></div>
@@ -32,7 +32,7 @@ for (const redirect of ["item", "control", "outside"]) {
   test(`arrow focus redirection to ${redirect} keeps filtering and memory consistent`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<button data-testid="before">Before</button>
@@ -96,7 +96,7 @@ for (const late of [false, true]) {
   }, { project }) => {
     const toolbar = `<div focusgroup="toolbar" data-testid="toolbar">
       <button data-testid="a">A</button><button data-testid="b">B</button></div>`;
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `<div focusgroup="feed"><div tabindex="0" data-testid="one">One${late ? "" : toolbar}</div>
@@ -113,8 +113,8 @@ for (const late of [false, true]) {
         {
           markup: toolbar,
           specifier: project.name.endsWith("Shadowless")
-            ? "/build/index-shadowless.mjs"
-            : "/build/index.mjs",
+            ? "/build/unstable-v2-shadowless.mjs"
+            : "/build/unstable-v2.mjs",
         },
       );
     }

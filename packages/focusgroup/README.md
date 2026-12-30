@@ -14,7 +14,25 @@ The polyfill follows these principles:
 
 For more information about focusgroup itself, see the [V1 explainer](https://open-ui.org/components/scoped-focusgroup.explainer/) and [V2 explainer](https://open-ui.org/components/focusgroup-v2.explainer/).
 
-The polyfill supports V2 `focusgroup="feed"` for block-axis navigation between
+The default exports implement V1. V2 is opt-in through
+`@microsoft/focusgroup-polyfill/unstable-v2`, with matching `/minified`,
+`/unminified`, `/shadowless`, `/shadowless-minified`, and
+`/shadowless-unminified` variants. Each variant has its own V2 type entrypoint.
+V2 is experimental and may change or be removed in a minor release.
+
+```js
+import { polyfill } from "@microsoft/focusgroup-polyfill/unstable-v2";
+
+polyfill();
+```
+
+Choose either the stable entrypoint or the V2 entrypoint for a page. V2 also
+supports V1 behaviors, so importing both is unnecessary. Importing V2 does not
+upgrade instances that the stable entrypoint has already created.
+
+### V2 features
+
+The V2 entrypoint supports `focusgroup="feed"` for block-axis navigation between
 articles and the `itemcontrols` modifier on other linear behaviors (for example,
 `focusgroup="toolbar itemcontrols"`). `feed` and
 `grid` default to `itemcontrols`; `noitemcontrols` disables either default or
@@ -27,7 +45,7 @@ control sequentially focusable.
 Generic feed items infer the `article` role; native button items retain their
 button semantics rather than receiving an invalid `article` role.
 
-The polyfill also supports `focusgroup="grid"` for rectangular native tables and
+The V2 entrypoint also supports `focusgroup="grid"` for rectangular native tables and
 `focusgroup="grid manual"` for generic markup whose direct-child rows carry
 `focusgrouprow`. Grid movement supports Arrow keys, Home/End, Ctrl+Home/Ctrl+End,
 and the `wrap`, `flow`, `rowwrap`, `rowflow`, `colwrap`, and `colflow` modifiers.
@@ -38,7 +56,7 @@ and the `wrap`, `flow`, `rowwrap`, `rowflow`, `colwrap`, and `colflow` modifiers
 attribute's shape and behaviors can still change before any browser ships a
 matching implementation. To avoid a compatibility trap where a browser ships
 a native V2 implementation that follows an older iteration of the spec than
-the one your site (and the polyfill) has moved on to, **the polyfill always
+the one your site (and the polyfill) has moved on to, **the V2 entrypoint always
 polyfills `feed` and `grid`, even when the browser reports native support**, until
 there's confidence the API has stabilized (e.g. once a browser ships it).
 The same applies to the `itemcontrols` and `noitemcontrols` modifiers on any
@@ -121,8 +139,8 @@ While one of the polyfill’s principles is “correctness”, it’s still boun
     * Built-in elements that have key conflict (e.g. `<input>`): cancelling default arrow/home/end key behavior won’t enable the polyfill to add directional navigation
 * If an item’s keyboard focusability is changed by a method that doesn’t reflect on any attribute changes, polyfill will not be able to exclude the item from continuing participating the directional navigation
     * For example, a custom element (as a focusgroup item) gets disabled through a property change or other mechanism without reflecting its disabled state in a `disabled` attribute
-* Adding or removing items reconciles the whole group, so the cost of an append grows with the number of items already in it. For feeds with thousands of rendered articles, prefer virtualization, as the explainer's feed guidance also anticipates.
-* Visibility reconciliation observes `hidden` and `inert` changes within all owners, and `class`/`style` changes within itemcontrols owners and grids.
+* In the V2 entrypoint, adding or removing items reconciles the whole group, so the cost of an append grows with the number of items already in it. For feeds with thousands of rendered articles, prefer virtualization, as the explainer's feed guidance also anticipates.
+* The V2 entrypoint's visibility reconciliation observes `hidden` and `inert` changes within all owners, and `class`/`style` changes within itemcontrols owners and grids.
     * Other linear groups do not observe `class`/`style`: revealing a nested menu through CSS alone may leave its segment boundaries unchanged until the next relevant mutation.
     * Changes outside the observed owner, stylesheet edits, media queries, and animations do not themselves trigger reconciliation. Applications with their own collections can call `FocusGroup.update()` when such changes affect their items.
 
@@ -219,7 +237,10 @@ The package exports a `FocusGroup` class that handles just directional keyboard 
 
 The minimum surface is `items()`, `first()`, `last()`, `next()`, `previous()`, and `contains()`. Optional members add support for segments, mutation observation, and a designated start item. See the per-property JSDoc and a minimal array-backed example in [`src/focusgroup-items.js`](./src/focusgroup-items.js). For a fully featured, class-based reference implementation, see `TreeWalkerItemCollection` in [`src/tree-walker-item-collection.js`](./src/tree-walker-item-collection.js).
 
-For `definition.itemcontrols: true`, supply the optional `controls` adapter:
+For `definition.itemcontrols: true`, import `FocusGroup` from
+`@microsoft/focusgroup-polyfill/unstable-v2` and supply the optional `controls`
+adapter. Its collection contract is documented in
+[`v2/src/focusgroup-items.js`](./v2/src/focusgroup-items.js):
 
 ```js
 itemCollection.controls = {
@@ -257,7 +278,7 @@ const focusGroup = new FocusGroup(owner, itemCollection, {
 });
 ```
 
-If you don’t need the polyfill to infer ARIA roles (because your component already sets them), simply omit `decorateOwner` and `decorateItem`. When provided, each hook is called with `(element, behavior)` during decoration and `(element, null)` on teardown:
+If you don’t need the polyfill to infer ARIA roles (because your component already sets them), simply omit `decorateOwner` and `decorateItem`. Each hook receives `(element, behavior)` during decoration. The V2 class additionally calls both hooks with `(element, null)` on teardown:
 
 ```js
 new FocusGroup(owner, itemCollection, {
@@ -297,7 +318,7 @@ focusGroup.update({ authorTabindexChanges: [changedItem] });
 
 If your collection has its own observation (e.g. a `MutationObserver`), it can call `focusGroup.update()` directly — `TreeWalkerItemCollection` does this.
 
-The owner-decoration hook runs after each collection rebuild and receives the
+In the V2 class, the owner-decoration hook runs after each collection rebuild and receives the
 optional `valid` property as its third argument. This keeps inferred grid roles
 in sync with changing topology, not just changes to the behavior definition.
 

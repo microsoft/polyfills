@@ -1,5 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// V2 unit specs also run against the shadowless bundle and Canary.
+const integrationTests = {
+  testMatch: ["**/tests/**/*.spec.js", "v2/src/**/*.spec.js"],
+};
+
 export default defineConfig({
   testMatch: "**/*.spec.js",
   /* Run tests in files in parallel */
@@ -38,26 +43,26 @@ export default defineConfig({
       name: "chromium Shadowless",
       use: { ...devices["Desktop Chrome"] },
       grepInvert: /@shadow/,
-      testMatch: ["tests/*.spec.js", "src/polyfill-tests/*.spec.js"],
+      ...integrationTests,
     },
 
     {
       name: "firefox Shadowless",
       use: { ...devices["Desktop Firefox"] },
       grepInvert: /@shadow/,
-      testMatch: ["tests/*.spec.js", "src/polyfill-tests/*.spec.js"],
+      ...integrationTests,
     },
 
     {
       name: "webkit Shadowless",
       use: { ...devices["Desktop Safari"] },
       grepInvert: /@shadow/,
-      testMatch: ["tests/*.spec.js", "src/polyfill-tests/*.spec.js"],
+      ...integrationTests,
     },
 
     {
       name: "Google Chrome Canary",
-      testMatch: ["tests/*.spec.js", "src/polyfill-tests/*.spec.js"],
+      ...integrationTests,
       use: {
         ...devices["Desktop Chrome"],
         channel: "chrome-canary",

@@ -2,7 +2,7 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import { expect, pressTab, setupPolyfillPage } from "../tests/utils.js";
 
 test("native toolbar without itemcontrols uses the modifier polyfill", async ({
   page,
@@ -52,8 +52,8 @@ test("native toolbar without itemcontrols uses the modifier polyfill", async ({
     },
     {
       specifier: testInfo.project.name.endsWith("Shadowless")
-        ? "/build/index-shadowless.mjs"
-        : "/build/index.mjs",
+        ? "/build/unstable-v2-shadowless.mjs"
+        : "/build/unstable-v2.mjs",
       stubbed: detection.stubbed,
     },
   );
@@ -85,7 +85,7 @@ test("native toolbar without itemcontrols uses the modifier polyfill", async ({
 test("removing noitemcontrols hands off to native and toggling back reinstalls observers", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -109,8 +109,8 @@ test("removing noitemcontrols hands off to native and toggling back reinstalls o
         .setAttribute("focusgroup", "toolbar noitemcontrols");
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   const owner = page.getByTestId("owner");
   await expect(owner).toHaveComputedRole("toolbar");
@@ -142,8 +142,8 @@ test("itemcontrols on a V1 behavior is polyfilled despite native support unless 
   page,
 }, { project }) => {
   const specifier = project.name.endsWith("Shadowless")
-    ? "/build/index-shadowless.mjs"
-    : "/build/index.mjs";
+    ? "/build/unstable-v2-shadowless.mjs"
+    : "/build/unstable-v2.mjs";
   for (const { attr, allowNative, polyfilled } of [
     { attr: "toolbar itemcontrols", allowNative: false, polyfilled: true },
     { attr: "toolbar noitemcontrols", allowNative: false, polyfilled: true },
@@ -182,3 +182,43 @@ test("itemcontrols on a V1 behavior is polyfilled despite native support unless 
     }
   }
 });
+
+for (const mode of ["force", "transition", "native"]) {
+  test(`native grid feature policy: ${mode}`, async ({ page }, { project }) => {
+    await page.goto("/test.html");
+    await page.setContent(`
+      <table focusgroup="${mode === "transition" ? "toolbar" : "grid"}">
+        <tbody><tr><td tabindex="0" data-testid="one">One</td></tr>
+        <tr><td tabindex="0" data-testid="two">Two</td></tr></tbody>
+      </table>`);
+    await page.evaluate(
+      async ({ mode, specifier }) => {
+        Object.defineProperty(document.body, "focusGroup", {
+          configurable: true,
+          value: { supports: () => true },
+        });
+        globalThis.__FOCUSGROUP_POLYFILL_ALLOW_NATIVE_V2__ = mode === "native";
+        const { polyfillBodyAndObserve } = await import(specifier);
+        polyfillBodyAndObserve();
+        await new Promise(requestAnimationFrame);
+        if (mode === "transition") {
+          document.querySelector("table").setAttribute("focusgroup", "grid");
+        }
+      },
+      {
+        mode,
+        specifier: project.name.endsWith("Shadowless")
+          ? "/build/unstable-v2-shadowless.mjs"
+          : "/build/unstable-v2.mjs",
+      },
+    );
+    if (mode === "native") {
+      await expect(page.getByTestId("one")).not.toHaveAttribute("data-fg-item");
+    } else {
+      await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "-1");
+      await page.getByTestId("one").focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByTestId("two")).toBeFocused();
+    }
+  });
+}

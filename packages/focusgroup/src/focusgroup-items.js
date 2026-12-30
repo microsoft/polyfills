@@ -3,7 +3,6 @@
 
 /**
  * @import {BehaviorToken} from "./constants.js"
- * @import {FocusGroup} from "./focusgroup.js"
  * @import {FocusGroupDefinition} from "./utils.js"
  */
 
@@ -22,17 +21,13 @@
  * @property {FocusGroupDefinition} [definition] - Behavior config. Plain
  *   data; FocusGroup just consumes it. Apps either build it themselves or call
  *   `parseDefinition(owner)` to derive it from the HTML `focusgroup` attribute.
- * @property {(element: HTMLElement, behavior: BehaviorToken|null, valid?: boolean) => void} [decorateOwner] -
+ * @property {(element: HTMLElement, behavior: BehaviorToken|null) => void} [decorateOwner] -
  *   Optional hook called during owner (un)decoration. Receives the behavior
  *   token, or `null` when undecorating. Apps that don't need owner decoration
  *   omit this option, allowing the role-inference module to be tree-shaken.
  * @property {(element: HTMLElement, behavior: BehaviorToken|null) => void} [decorateItem] -
  *   Optional hook called during item (un)decoration. Receives the behavior
  *   token, or `null` when undecorating.
- * @property {(definition: FocusGroupDefinition) => FocusGroupItemCollection} [createItems] -
- *   Optional factory used when the focusgroup behavior changes.
- * @property {(owner: HTMLElement) => void} [onNativeTakeover] -
- *   Optional notification after this instance defers to native support.
  */
 
 /**
@@ -47,9 +42,8 @@
  *   provided, replaces the current definition. The polyfill computes this
  *   from the owner's `focusgroup` attribute when the attribute mutates.
  * @property {Node[]} [removedNodes] - Nodes removed from the owner subtree.
- * @property {HTMLElement[]|Map<HTMLElement, string|null>} [authorTabindexChanges] -
- *   Decorated items whose author-set `tabindex` changed. A map retains values
- *   captured before synchronous focus handling can overwrite the DOM attribute.
+ * @property {HTMLElement[]} [authorTabindexChanges] - Decorated items whose
+ *   author-set `tabindex` changed.
  */
 
 /**
@@ -116,10 +110,6 @@
  *   before `current` in tab order, or `null` if `current` is the first. Used by
  *   `FocusGroup` for backward arrow navigation.
  *
- * @property {(event: KeyboardEvent, current: HTMLElement, definition: FocusGroupDefinition) => (HTMLElement | null)} [navigate]
- *   Optional behavior-specific navigation hook. When omitted, `FocusGroup`
- *   uses `first`, `last`, `next`, and `previous` for linear navigation.
- *
  * @property {(element: Element) => boolean} contains Lax membership check:
  *   should `element` be treated as belonging to this group for `focusin` /
  *   `keydown` purposes? Returns `true` for items, including untraversable
@@ -160,31 +150,15 @@
  *   segment support omit this; `FocusGroup` then defaults to single-roving-stop
  *   behavior.
  *
- * @property {(node: Element) => (HTMLElement | null)} [itemForNode]
- *   Optional V2 hook resolving an associated nested node to its owned item.
- *   For grids this maps a node inside a cell to that cell's target.
- *
- * @property {{items: () => Iterable<{element: HTMLElement, item: HTMLElement}>, itemForNode: (node: Element) => (HTMLElement|null)}} [controls]
- *   Optional itemcontrols discovery and association. `items()` supplies
- *   sequentially eligible controls and their owned item boundaries;
- *   `itemForNode()` also resolves pointer/script focus on ineligible controls.
- *   The built-in collections discover these from the DOM. Applications can
- *   supply them from their model without importing DOM discovery code.
- *
- * @property {boolean} [valid] Post-decoration structural validity, passed to
- *   the owner-decoration hook after every rebuild.
- *
  * @property {() => void} [disconnect] Optional. Called defensively from
  *   `FocusGroup#disconnect()` (`items.disconnect?.()`). Use it to detach any
  *   observers or other resources owned by the collection.
  *
- * @property {(focusGroup: FocusGroup) => void} [observe] Optional. Called once
- *   after construction and whenever `FocusGroup` installs a replacement
- *   collection. Use it to connect observers that call `focusGroup.update()`.
- *
- * @property {() => void} [flush] Optional. Called after managed writes.
- *   Observer-backed collections must retain pending author mutations; only
- *   records known to originate from managed writes may be discarded.
+ * @property {() => void} [flush] Optional. Called by `FocusGroup` after
+ *   writing polyfill-managed attributes (`tabindex`, `data-fg-*`) so the
+ *   implementation can drop pending mutation records it would otherwise
+ *   re-deliver. For `MutationObserver`-backed implementations this is typically
+ *   `observer.takeRecords()`.
  */
 
 export {};

@@ -1,10 +1,13 @@
-import { existsSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { posix, resolve as resolvePath } from "node:path";
 
-const src = (path) => resolvePath(import.meta.dirname, path);
+const packagePath = (path) => resolvePath(import.meta.dirname, path);
 
-const entry = src("src/index.js");
-const shadowlessUtils = src("src/shadow-utils/index-shadowless.js");
+const entries = {
+  index: packagePath("src/index.js"),
+  "unstable-v2": packagePath("v2/src/index.js"),
+};
+const shadowlessUtils = packagePath("src/shadow-utils/index-shadowless.js");
 
 /** @returns {import("vite").Plugin} */
 function stripPureAnnotations() {
@@ -21,8 +24,8 @@ function stripPureAnnotations() {
 }
 
 /**
- * Drop `-shadowless` chunks that don't transitively depend on the shadow-utils
- * shadowless replacement, and rewrite imports to point at the unsuffixed file.
+ * Deduplicate identical chunks only when their shadowless dependencies also
+ * deduplicate. Resolve specifiers relative to each chunk, including `v2/`.
  * @returns {import("vite").Plugin}
  */
 function dedupeShadowlessChunks() {
@@ -30,75 +33,52 @@ function dedupeShadowlessChunks() {
     name: "dedupe-shadowless-chunks",
     generateBundle(_, bundle) {
       const outDir = this.environment?.config?.build?.outDir || "build";
+      const unsuffixed = (spec) => spec.replace(/-shadowless\.mjs$/, ".mjs");
+      const specifiers = /(["'])(\.{1,2}\/[^"']+?-shadowless\.mjs)\1/g;
       const chunks = Object.values(bundle).filter((c) => c.type === "chunk");
-      const byFile = new Map(chunks.map((c) => [c.fileName, c]));
-
-      const isShadowDependent = new Map();
-      const visit = (fileName) => {
-        if (isShadowDependent.has(fileName)) {
-          return isShadowDependent.get(fileName);
-        }
-        isShadowDependent.set(fileName, false);
-        const chunk = byFile.get(fileName);
-        if (!chunk) {
-          return false;
-        }
-        let dependent = false;
-        for (const imp of chunk.imports) {
-          if (imp.startsWith("shadow-utils/")) {
-            dependent = true;
-            break;
-          }
-          if (visit(imp)) {
-            dependent = true;
-            break;
-          }
-        }
-        isShadowDependent.set(fileName, dependent);
-        return dependent;
-      };
-      for (const c of chunks) {
-        visit(c.fileName);
-      }
 
       const renamed = new Set();
       for (const c of chunks) {
-        if (!c.fileName.endsWith("-shadowless.mjs")) {
+        if (
+          !c.fileName.endsWith("-shadowless.mjs") ||
+          c.fileName.startsWith("index-shadowless") ||
+          c.fileName.startsWith("unstable-v2-shadowless")
+        ) {
           continue;
         }
-        if (c.fileName.startsWith("index-shadowless")) {
-          continue;
+        const target = resolvePath(outDir, unsuffixed(c.fileName));
+        if (
+          existsSync(target) &&
+          c.code.replace(
+            specifiers,
+            (_m, q, spec) => q + unsuffixed(spec) + q,
+          ) === readFileSync(target, "utf8")
+        ) {
+          renamed.add(c.fileName);
         }
-        if (isShadowDependent.get(c.fileName)) {
-          continue;
-        }
-        const target = c.fileName.replace(/-shadowless\.mjs$/, ".mjs");
-        if (!existsSync(resolvePath(outDir, target))) {
-          continue;
-        }
-        renamed.add(c.fileName);
-        delete bundle[c.fileName];
       }
-
-      if (renamed.size === 0) {
-        return;
+      for (let changed = true; changed; ) {
+        changed = false;
+        for (const fileName of renamed) {
+          if (
+            bundle[fileName].imports.some(
+              (imp) => imp.endsWith("-shadowless.mjs") && !renamed.has(imp),
+            )
+          ) {
+            renamed.delete(fileName);
+            changed = true;
+          }
+        }
       }
-      const replaceRefs = (code) =>
-        code.replace(
-          /(["'])(\.{1,2}\/[^"']+?-shadowless\.mjs)\1/g,
-          (m, q, spec) => {
-            const base = spec.slice(spec.lastIndexOf("/") + 1);
-            for (const r of renamed) {
-              if (r === base || r.endsWith(`/${base}`)) {
-                return `${q}${spec.replace(/-shadowless\.mjs$/, ".mjs")}${q}`;
-              }
-            }
-            return m;
-          },
-        );
+      for (const fileName of renamed) {
+        delete bundle[fileName];
+      }
       for (const c of Object.values(bundle)) {
         if (c.type === "chunk") {
-          c.code = replaceRefs(c.code);
+          const dir = posix.dirname(c.fileName);
+          c.code = c.code.replace(specifiers, (m, q, spec) =>
+            renamed.has(posix.join(dir, spec)) ? q + unsuffixed(spec) + q : m,
+          );
         }
       }
     },
@@ -108,20 +88,21 @@ function dedupeShadowlessChunks() {
 export default ({ mode }) => {
   const isShadowless = mode.includes("shadowless");
   const isMinified = mode.includes("minified");
+  const entryName = mode.startsWith("unstable-v2") ? "unstable-v2" : "index";
 
   const variant = isShadowless ? "-shadowless" : "";
   const min = isMinified ? ".min" : "";
 
   return {
     plugins: [
-      ...(mode === "minified" ? [stripPureAnnotations()] : []),
+      ...(isMinified && !isShadowless ? [stripPureAnnotations()] : []),
       ...(isShadowless && !isMinified ? [dedupeShadowlessChunks()] : []),
     ],
     build: {
       lib: {
-        entry,
+        entry: isMinified ? { [entryName]: entries[entryName] } : entries,
         formats: ["es"],
-        fileName: () => `index${variant}${min}.mjs`,
+        fileName: (_, name) => `${name}${variant}${min}.mjs`,
       },
       target: "es2022",
       minify: isMinified ? "terser" : false,
@@ -158,7 +139,8 @@ export default ({ mode }) => {
           module: true,
           toplevel: true,
           properties: {
-            regex: /^(savedSlotted|hostNode|walker)$/,
+            // `_name` members are protected class members shared with V2 subclasses.
+            regex: /^(savedSlotted|hostNode|walker|_[a-z]\w*)$/,
           },
         },
         format: {
@@ -176,12 +158,13 @@ export default ({ mode }) => {
           : {
               output: {
                 preserveModules: true,
-                preserveModulesRoot: "src",
+                preserveModulesRoot: import.meta.dirname,
                 entryFileNames: (chunk) => {
-                  const name = chunk.name.endsWith(variant)
-                    ? chunk.name
-                    : `${chunk.name}${variant}`;
-                  return `${name}.mjs`;
+                  // Keep the emitted paths independent of the source layout.
+                  const name = chunk.name
+                    .replace(/^src\//, "")
+                    .replace(/^v2\/src\//, "v2/");
+                  return `${name.endsWith(variant) ? name : `${name}${variant}`}.mjs`;
                 },
               },
             }),

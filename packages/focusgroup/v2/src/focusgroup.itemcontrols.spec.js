@@ -2,12 +2,17 @@
 // Licensed under the MIT License.
 
 import { test } from "@playwright/test";
-import { expect, pressTab, setupPage } from "./utils.js";
+import {
+  expect,
+  pressTab,
+  setupPage,
+  setupPolyfillPage,
+} from "../tests/utils.js";
 
 test("feed navigation, roles, entry, and activity follow nested controls", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -53,7 +58,7 @@ for (const nestedBehavior of ["none", "toolbar"]) {
   test(`Shift+Tab redirects a remaining ${nestedBehavior} control stop to the remembered feed item`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -114,7 +119,7 @@ test("noitemcontrols overrides feed default and explicit modifier", async ({
     "feed noitemcontrols",
     "feed itemcontrols noitemcontrols",
   ]) {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -144,7 +149,7 @@ test("noitemcontrols overrides feed default and explicit modifier", async ({
 test("unassociated opt-outs stay sequential and nearest ownership stops at a nested owner", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -189,7 +194,7 @@ test("unassociated opt-outs stay sequential and nearest ownership stops at a nes
 test("independent nested focusgroups retain their navigation and require every enclosing item to be active", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -233,7 +238,7 @@ test("independent nested focusgroups retain their navigation and require every e
 test("grid itemcontrols filters opted-out and nested controls by cell without changing coordinates", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -269,7 +274,7 @@ test("grid itemcontrols filters opted-out and nested controls by cell without ch
 test("mutations update eligible controls without stealing focus", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -333,8 +338,8 @@ test("feed is polyfilled despite native support unless native V2 is allowed", as
       {
         allowNative,
         specifier: project.name.endsWith("Shadowless")
-          ? "/build/index-shadowless.mjs"
-          : "/build/index.mjs",
+          ? "/build/unstable-v2-shadowless.mjs"
+          : "/build/unstable-v2.mjs",
       },
     );
     if (allowNative) {
@@ -353,7 +358,7 @@ for (const behavior of [
   test(`${behavior}: negative-tabindex control focus updates owner-relative memory`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -395,7 +400,7 @@ for (const modifier of ["", " noitemcontrols"]) {
   test(`grid sibling targets${modifier}: cell association preserves arrow navigation`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -432,7 +437,7 @@ for (const modifier of ["", " noitemcontrols"]) {
 test("changing ownership updates activity and memory without moving focus", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -465,7 +470,7 @@ test("changing ownership updates activity and memory without moving focus", asyn
 test("author tabindex changes and removing itemcontrols restore authored eligibility", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -497,7 +502,7 @@ test("author tabindex changes and removing itemcontrols restore authored eligibi
 test("an authored tabindex=-1 on an inactive item's control survives activation", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -525,7 +530,7 @@ test("an authored tabindex=-1 on an inactive item's control survives activation"
 test("nested none wrappers are transparent to opt-out association", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -553,7 +558,7 @@ for (const behavior of ["feed", "grid manual"]) {
   test(`${behavior}: rendering and inertness mutations invalidate remembered items`, async ({
     page,
   }, { project }) => {
-    await setupPage(
+    await setupPolyfillPage(
       page,
       project,
       `
@@ -596,7 +601,7 @@ for (const behavior of ["feed", "grid manual"]) {
 test("feed controls inside shadow items track arrow navigation @shadow", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -651,8 +656,8 @@ test("V1 native behavior without native itemcontrols still installs the filter",
       await new Promise((resolve) => requestAnimationFrame(resolve));
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   await expect(page.getByTestId("two")).toHaveAttribute("tabindex", "-1");
   await page.getByTestId("one").focus();
@@ -663,7 +668,7 @@ test("V1 native behavior without native itemcontrols still installs the filter",
 test("removing an owner subtree releases controls with their original tabindex", async ({
   page,
 }, { project }) => {
-  await setupPage(
+  await setupPolyfillPage(
     page,
     project,
     `
@@ -683,8 +688,8 @@ test("noitemcontrols is polyfilled when native itemcontrols cannot be disabled",
   page,
 }, { project }) => {
   const specifier = project.name.endsWith("Shadowless")
-    ? "/build/index-shadowless.mjs"
-    : "/build/index.mjs";
+    ? "/build/unstable-v2-shadowless.mjs"
+    : "/build/unstable-v2.mjs";
   for (const { attr, supported, polyfilled } of [
     {
       attr: "feed noitemcontrols",
@@ -756,8 +761,8 @@ test("item controls work when the engine lacks :popover-open", async ({
       await new Promise((resolve) => requestAnimationFrame(resolve));
     },
     project.name.endsWith("Shadowless")
-      ? "/build/index-shadowless.mjs"
-      : "/build/index.mjs",
+      ? "/build/unstable-v2-shadowless.mjs"
+      : "/build/unstable-v2.mjs",
   );
   await page.getByTestId("one").focus();
   await expect(page.getByTestId("two-action")).toHaveAttribute(
@@ -772,4 +777,76 @@ test("item controls work when the engine lacks :popover-open", async ({
   );
   await pressTab(page, project);
   await expect(page.getByTestId("two-action")).toBeFocused();
+});
+
+// Default page setup: these also compare against native support.
+test("itemcontrols exposes controls only for the active item", async ({
+  page,
+}, { project }) => {
+  await setupPage(
+    page,
+    project,
+    `
+    <div focusgroup="feed">
+      <article data-testid="card1" tabindex="0">
+        Card 1
+        <button data-testid="action1" focusgroup="none">Action 1</button>
+        <button data-testid="action1-explicit" tabindex="0" focusgroup="none">Action 1 explicit</button>
+      </article>
+      <article data-testid="card2" tabindex="0">
+        Card 2
+        <button data-testid="action2" focusgroup="none">Action 2</button>
+      </article>
+    </div>
+    <button data-testid="after">After</button>
+  `,
+  );
+
+  const card1 = page.getByTestId("card1");
+  const card2 = page.getByTestId("card2");
+  const action1 = page.getByTestId("action1");
+  const action1Explicit = page.getByTestId("action1-explicit");
+  const action2 = page.getByTestId("action2");
+
+  await card1.focus();
+  await expect(action1).not.toHaveAttribute("tabindex");
+  await expect(action1Explicit).toHaveAttribute("tabindex", "0");
+  await expect(action2).toHaveAttribute("tabindex", "-1");
+
+  await pressTab(page, project);
+  await expect(action1).toBeFocused();
+  await pressTab(page, project);
+  await expect(action1Explicit).toBeFocused();
+  await pressTab(page, project);
+  expect(
+    await page.evaluate(() => document.activeElement?.dataset.testid),
+  ).toBe("after");
+
+  await card1.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(card2).toBeFocused();
+  await expect(action1).toHaveAttribute("tabindex", "-1");
+  await expect(action1Explicit).toHaveAttribute("tabindex", "-1");
+  await expect(action2).not.toHaveAttribute("tabindex");
+});
+
+test("noitemcontrols preserves ordinary segment behavior", async ({ page }, {
+  project,
+}) => {
+  await setupPage(
+    page,
+    project,
+    `
+    <div focusgroup="feed noitemcontrols">
+      <article data-testid="card1" tabindex="0">
+        Card 1
+        <button data-testid="action1" focusgroup="none">Action 1</button>
+      </article>
+      <article data-testid="card2" tabindex="0">Card 2</article>
+    </div>
+  `,
+  );
+
+  await expect(page.getByTestId("action1")).not.toHaveAttribute("tabindex");
+  await expect(page.getByTestId("card2")).toHaveAttribute("tabindex", "0");
 });

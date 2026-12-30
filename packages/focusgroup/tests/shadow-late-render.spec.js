@@ -35,12 +35,10 @@ async function polyfillThenRender(page, project, html, render) {
   const specifier = project.name.endsWith("Shadowless")
     ? "/build/index-shadowless.mjs"
     : "/build/index.mjs";
-  if (process.env.FOCUSGROUP_NATIVE_ONLY !== "1") {
-    await page.evaluate(async (specifier) => {
-      const { polyfillBodyAndObserve } = await import(specifier);
-      polyfillBodyAndObserve();
-    }, specifier);
-  }
+  await page.evaluate(async (specifier) => {
+    const { polyfillBodyAndObserve } = await import(specifier);
+    polyfillBodyAndObserve();
+  }, specifier);
 
   await page.evaluate((render) => {
     const script = document.createElement("script");

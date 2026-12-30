@@ -2,49 +2,9 @@
 // Licensed under the MIT License.
 
 import { BehaviorToken, DatasetName } from "./constants.js";
-import { state } from "./global-state.js";
-import {
-  managedTabindex,
-  releaseControl,
-  setControlActive,
-  setItemTabindex,
-} from "./item-controls.js";
-import { batchWrites, writeTabindex } from "./observer-registry.js";
+import { flushAllObservers } from "./observer-registry.js";
 import { nodeContains } from "./shadow-utils/index.js";
-import { getNavigationDirection, shouldDeferToNative } from "./utils.js";
-
-state.d ??= new WeakMap();
-const itemOwners = state.d;
-
-/**
- * Whether the latest Tab keydown in each document had Shift held. One shared
- * listener pair per document, rather than per FocusGroup instance.
- * @type {WeakMap<Document, {reverse: boolean}>}
- */
-const tabDirections = new WeakMap();
-
-/** @param {Document} doc */
-function trackTabDirection(doc) {
-  let direction = tabDirections.get(doc);
-  if (!direction) {
-    direction = { reverse: false };
-    tabDirections.set(doc, direction);
-    const reset = () => {
-      direction.reverse = false;
-    };
-    doc.addEventListener(
-      "keydown",
-      (event) => {
-        direction.reverse = event.key === "Tab" && event.shiftKey;
-      },
-      true,
-    );
-    doc.addEventListener("keyup", reset, true);
-    // A keyup can be delivered to another window (e.g. after Alt+Tab).
-    doc.defaultView?.addEventListener("blur", reset);
-  }
-  return direction;
-}
+import { getNavigationDirection, supportsFocusGroup } from "./utils.js";
 
 /**
  * @import {
@@ -59,134 +19,108 @@ export class FocusGroup {
   /**
    * The focus group owner element.
    * @type {HTMLElement!}
+   * @protected
    */
-  #owner;
+  _owner;
 
   /**
    * The items collection — exposes the focus group's items and answers
    * queries about them. Reconciliation is triggered externally via
    * `FocusGroup#update()`.
    * @type {FocusGroupItemCollection}
+   * @protected
    */
-  #items;
-
-  /** @type {Set<HTMLElement>} */
-  #decoratedItems = new Set();
+  _items;
 
   /**
    * The focus group behavior.
    * @type {BehaviorToken | null}
+   * @protected
    */
-  #behavior = null;
+  _behavior = null;
+
+  /**
+   * The focus group navigation axis limitation.
+   * @type {("inline" | "block" | undefined)}
+   * @protected
+   */
+  _axis = undefined;
+
+  /**
+   * Whether the focus group wraps. Defaults to `false`.
+   * @type {boolean}
+   * @protected
+   */
+  _wrap = false;
 
   /**
    * Whether the focus group remembers the previously focused element.
    * Defaults to `true`.
    * @type {boolean}
+   * @protected
    */
-  #memory = true;
-
-  /** @type {FocusGroupDefinition} */
-  #definition = {};
+  _memory = true;
 
   /**
    * The focus group start element (initial tab stop after decoration).
    * @type {HTMLElement}
+   * @protected
    */
-  #start;
+  _start;
 
   /**
    * The current item — the most recently focused item within the group.
    * Serves as the keyboard-navigation cursor while focus is inside, and (in
    * memory mode) as the tab stop to restore on re-entry. Updated by
-   * `#handleFocusin`, plus directly by `#handleKeydown` for shadow-internal
+   * `_handleFocusin`, plus directly by `_handleKeydown` for shadow-internal
    * navigation (where focus events don't cross the shadow boundary).
    * Cleared in nomemory mode on focusout and when validation fails after
    * re-decoration.
    * @type {HTMLElement|null}
+   * @protected
    */
-  #current = null;
-
-  /**
-   * Sequentially eligible nested content and its owner-relative item.
-   * @type {Map<HTMLElement, HTMLElement>}
-   */
-  #itemControls = new Map();
-
-  /**
-   * Controls grouped by their item, so a focus move only touches the
-   * controls of the previously and newly active items.
-   * @type {Map<HTMLElement, HTMLElement[]>}
-   */
-  #controlsByItem = new Map();
-
-  /**
-   * The item whose controls were last activated; `undefined` when no
-   * activity has been applied since the controls were (re)discovered.
-   * @type {HTMLElement|null|undefined}
-   */
-  #appliedActiveItem = undefined;
-
-  /** @type {{reverse: boolean}} */
-  #tabDirection = { reverse: false };
-
-  /** @type {Map<ShadowRoot, AbortController>} */
-  #focusRoots = new Map();
-
-  #handledFocusEvents = new WeakSet();
+  _current = null;
 
   /**
    * Whether the owner currently has `tabindex=0` set as a Tab-entry proxy so
    * sequential focus navigation can reach a tab stop inside a shadow root.
    * @type {boolean}
+   * @protected
    */
-  #ownerIsProxy = false;
+  _ownerIsProxy = false;
 
   /**
    * The owner's original `tabindex` attribute value (or `null` if it had no
    * `tabindex`), saved before the polyfill sets `tabindex=0` for proxy duty.
    * @type {string|null}
+   * @protected
    */
-  #ownerTabindexBeforeProxy = null;
+  _ownerTabindexBeforeProxy = null;
 
   /**
    * The abort controller for when `disconnect()` is called.
    * @type {AbortController}
+   * @protected
    */
-  #abort = new AbortController();
+  _abort = new AbortController();
 
   /**
    * Optional owner-decoration hook injected via `options.decorateOwner`.
-   * Called with `(owner, behavior, valid)` on decoration and `(owner, null)`
-   * on undecoration. `valid` reflects the item collection's post-build
-   * validity (e.g. `GridItemCollection#valid`) when applicable, and is
-   * `undefined` for collections that don't expose it. When absent, no owner
-   * decoration happens.
-   * @type {((element: HTMLElement, behavior: BehaviorToken|null, valid?: boolean) => void) | undefined}
+   * Called with `(owner, behavior)` on decoration and `(owner, null)` on
+   * undecoration. When absent, no owner decoration happens.
+   * @type {((element: HTMLElement, behavior: BehaviorToken|null) => void) | undefined}
+   * @protected
    */
-  #decorateOwner;
+  _decorateOwner;
 
   /**
    * Optional item-decoration hook injected via `options.decorateItem`.
    * Called with `(item, behavior)` on decoration and `(item, null)` on
    * undecoration. When absent, no item decoration happens.
    * @type {((element: HTMLElement, behavior: BehaviorToken|null) => void) | undefined}
+   * @protected
    */
-  #decorateItem;
-
-  /** @type {((definition: FocusGroupDefinition) => FocusGroupItemCollection) | undefined} */
-  #createItems;
-
-  /**
-   * Optional hook injected via `options.onNativeTakeover`, called with the
-   * owner element when `update()` tears this instance down because the
-   * owner's behavior changed to one the browser now natively supports (see
-   * `update()`). Lets the caller (`polyfill.js`) remove the owner from its
-   * tracking map so a later behavior change back to a polyfilled behavior
-   * re-activates polyfilling instead of being silently ignored.
-   * @type {((owner: HTMLElement) => void) | undefined}
-   */
-  #onNativeTakeover;
+  _decorateItem;
 
   /**
    * @param {HTMLElement!} owner - The focus group owner element.
@@ -195,60 +129,64 @@ export class FocusGroup {
    * @param {FocusGroupOptions} [options]
    */
   constructor(owner, items, options = {}) {
-    if (!owner || shouldDeferToNative(options.definition)) {
+    if (!owner || supportsFocusGroup()) {
       return;
     }
 
-    this.#owner = owner;
-    this.#items = items;
-    this.#decorateOwner = options.decorateOwner;
-    this.#decorateItem = options.decorateItem;
-    this.#createItems = options.createItems;
-    this.#onNativeTakeover = options.onNativeTakeover;
-
-    this.#updateDefinition(options.definition);
-    batchWrites(() => this.#decorateItems());
-
-    const opts = { signal: this.#abort.signal };
-    this.#owner.addEventListener(
-      "keydown",
-      (evt) => batchWrites(() => this.#handleKeydown(evt)),
-      opts,
-    );
-    this.#owner.addEventListener(
-      "focusin",
-      (evt) => batchWrites(() => this.#handleFocusin(evt)),
-      opts,
-    );
-    this.#owner.addEventListener(
-      "focusout",
-      (evt) => batchWrites(() => this.#handleFocusout(evt)),
-      opts,
-    );
-    this.#tabDirection = trackTabDirection(this.#owner.ownerDocument);
-    this.#items.observe?.(this);
+    this._connect(owner, items, options);
   }
 
   /**
-   * Tears down listeners and the collection, then restores proxy/control
-   * tabindex. The collection adopts pending authored values before release.
+   * Decorates the group and starts handling its focus and keyboard events.
+   * @protected
+   * @param {HTMLElement!} owner
+   * @param {FocusGroupItemCollection} items
+   * @param {FocusGroupOptions} options
+   */
+  _connect(owner, items, options) {
+    this._owner = owner;
+    this._items = items;
+    this._decorateOwner = options.decorateOwner;
+    this._decorateItem = options.decorateItem;
+
+    this._updateDefinition(options.definition);
+    this._decorate();
+
+    const opts = { signal: this._abort.signal };
+    this._owner.addEventListener(
+      "keydown",
+      this._handleKeydown.bind(this),
+      opts,
+    );
+    this._owner.addEventListener(
+      "focusin",
+      this._handleFocusin.bind(this),
+      opts,
+    );
+    this._owner.addEventListener(
+      "focusout",
+      this._handleFocusout.bind(this),
+      opts,
+    );
+  }
+
+  /**
+   * Tears down the focus group: disables the owner proxy, removes all event
+   * listeners (via the abort signal), then disconnects the items collection
+   * if it supports it.
    *
-   * Other registered collections still exclude the teardown's managed writes.
+   * Ordering matters: owner-proxy teardown can trigger `flushAllObservers()`,
+   * which expects the items' observer to still be in the global registry.
+   * The items' own `disconnect()` is therefore called last.
    *
-   * Restore decorations too so removed owners can be safely reinserted.
+   * NOTE: This method does not undecorate the elements. Call it only after
+   * the focusgroup owner has been removed from the DOM.
    */
   disconnect() {
-    // Deferred-to-native and already disconnected instances have no state.
-    if (!this.#owner) {
-      return;
-    }
-    batchWrites(() => {
-      this.#abort.abort();
-      this.#items?.disconnect?.();
-      this.#undecorateItems();
-      this.#decorateOwner?.(this.#owner, null);
-      this.#owner = null;
-    });
+    this._disableFocusabilityProxy();
+    this._abort.abort();
+    this._items?.disconnect?.();
+    this._owner = null;
   }
 
   /**
@@ -264,326 +202,178 @@ export class FocusGroup {
    * @param {FocusGroupUpdateInfo} [info]
    */
   update(info = {}) {
-    if (!this.#owner) {
+    if (!this._owner) {
       return;
-    }
-    batchWrites(() => this.#update(info));
-  }
-
-  /** @param {FocusGroupUpdateInfo} info */
-  #update(info) {
-    // Apply author tabindex changes first: a behavior/topology change and an
-    // author tabindex change can arrive in the same mutation batch, and the
-    // definition-changed branch below may swap/undecorate the items
-    // collection (which rewrites `data-fg-ati`) or tear this instance down
-    // entirely. Applying the tabindex marker update up front ensures it's
-    // never lost or overwritten by that swap.
-    if (info.authorTabindexChanges) {
-      for (const change of info.authorTabindexChanges) {
-        const el = Array.isArray(change) ? change[0] : change;
-        if (itemOwners.has(el) && itemOwners.get(el) !== this) {
-          continue;
-        }
-        const saved = managedTabindex(el);
-        const value = Array.isArray(change)
-          ? change[1]
-          : saved === undefined
-            ? el.getAttribute("tabindex")
-            : saved;
-        el.setAttribute(DatasetName.AUTHOR_TABINDEX, value ?? "none");
-      }
     }
 
     if (info.definition !== undefined) {
-      const behaviorChanged = info.definition.behavior !== this.#behavior;
-
-      if (
-        (behaviorChanged ||
-          info.definition.itemcontrols !== this.#definition.itemcontrols ||
-          info.definition.noitemcontrols !== this.#definition.noitemcontrols) &&
-        shouldDeferToNative(info.definition)
-      ) {
-        // The behavior changed to one the browser now natively supports
-        // (and that we don't force-polyfill). Tear down entirely instead of
-        // swapping in a different items collection and staying "polyfilled"
-        // — otherwise this instance would keep managing an owner that
-        // should be left to native handling. The global attribute-mutation
-        // observer in `polyfill.js` will re-activate polyfilling later if
-        // the behavior reverts to a polyfilled one.
-        const owner = this.#owner;
-        this.#undecorateItems();
-        this.disconnect();
-        this.#onNativeTakeover?.(owner);
-        return;
-      }
-
-      const topologyChanged =
-        (this.#behavior === "grid" &&
-          info.definition.behavior === "grid" &&
-          info.definition.manual !== this.#definition.manual) ||
-        info.definition.itemcontrols !== this.#definition.itemcontrols;
-      if ((behaviorChanged || topologyChanged) && this.#createItems) {
-        this.#undecorateItems();
-        this.#items.disconnect?.();
-        this.#items = this.#createItems(info.definition);
-        this.#updateDefinition(info.definition);
-        this.#decorateItems();
-        this.#items.observe?.(this);
-        return;
-      }
-      this.#updateDefinition(info.definition);
+      this._updateDefinition(info.definition);
+      this._decorateOwner?.(this._owner, this._behavior);
     }
 
-    // Keep item controls suppressed across the rebuild: releasing and
-    // re-suppressing every control would rewrite each one's tabindex twice.
-    // `#decorateItemControls()` releases only controls that are gone.
-    this.#undecorateItems(true);
-    this.#decorateItems();
+    if (info.authorTabindexChanges) {
+      for (const el of info.authorTabindexChanges) {
+        el.setAttribute(
+          DatasetName.AUTHOR_TABINDEX,
+          el.getAttribute("tabindex") ?? "none",
+        );
+      }
+    }
+
+    this._undecorateItems();
+    this._decorateItems();
   }
 
-  /** @param {FocusGroupDefinition} [def] */
-  #updateDefinition(def) {
-    this.#definition = def ?? {};
-    this.#behavior = def?.behavior ?? null;
-    this.#memory = def?.memory ?? true;
-    if (!this.#memory) {
-      this.#current = null;
+  /** @protected */
+  _decorate() {
+    this._decorateOwner?.(this._owner, this._behavior);
+    this._decorateItems();
+  }
+
+  /**
+   * @protected
+   * @param {FocusGroupDefinition} [def]
+   */
+  _updateDefinition(def) {
+    this._behavior = def?.behavior ?? null;
+    this._wrap = def?.wrap ?? false;
+    this._axis = def?.axis;
+    this._memory = def?.memory ?? true;
+    if (!this._memory) {
+      this._current = null;
     }
   }
 
-  #decorateItems() {
-    if (!this.#behavior || this.#behavior === BehaviorToken.NONE) {
-      this.#undecorateItems();
-      this.#decorateOwner?.(this.#owner, null);
+  /** @protected */
+  _decorateItems() {
+    if (!this._behavior || this._behavior === BehaviorToken.NONE) {
+      this._undecorateItems();
       return;
     }
 
-    this.#items.decorate?.();
-    this.#decorateOwner?.(this.#owner, this.#behavior, this.#items.valid);
+    this._items.decorate?.();
+    this._itemsDecorated();
 
-    for (const { element, segmentBoundary } of this.#items.items()) {
-      this.#decoratedItems.add(element);
-      itemOwners.set(element, this);
-      // Set role
-      this.#decorateItem?.(element, this.#behavior);
-
-      // Set tabindex
-      const saved = managedTabindex(element);
-      element.setAttribute(
-        DatasetName.AUTHOR_TABINDEX,
-        element.getAttribute(DatasetName.AUTHOR_TABINDEX) ??
-          (saved === undefined ? element.getAttribute("tabindex") : saved) ??
-          "none",
-      );
-      setItemTabindex(element, segmentBoundary ? "0" : "-1");
+    for (const { element, segmentBoundary } of this._items.items()) {
+      this._decorateElement(element, segmentBoundary);
     }
 
     if (
-      !this.#current?.isConnected ||
+      !this._current?.isConnected ||
       !(
-        this.#items.isItem?.(this.#current) ??
-        this.#items.contains(this.#current)
+        this._items.isItem?.(this._current) ??
+        this._items.contains(this._current)
       )
     ) {
-      this.#current = null;
+      this._current = null;
     }
 
-    this.#current = this.#activeItem() ?? this.#current;
-
-    const startItem =
-      this.#current ?? this.#items.start ?? this.#items.first?.() ?? null;
+    const startItem = this._startItem();
 
     if (startItem) {
-      setItemTabindex(startItem, "0");
-      this.#start = startItem;
-      this.#disableFocusabilityProxy();
-      this.#enableFocusabilityProxy(startItem);
+      this._writeTabindex(startItem, "0");
+      this._start = startItem;
+      this._disableFocusabilityProxy();
+      this._enableFocusabilityProxy(startItem);
     }
 
-    this.#decorateItemControls();
-    this.#observeFocusRoots();
-
-    this.#items.flush?.();
+    this._items.flush?.();
   }
 
-  /** @param {boolean} [keepControls] */
-  #undecorateItems(keepControls = false) {
-    for (const controller of this.#focusRoots.values()) {
-      controller.abort();
-    }
-    this.#focusRoots.clear();
-    this.#disableFocusabilityProxy();
-    if (!keepControls) {
-      this.#undecorateItemControls();
-    }
+  /** Called after the collection marks its items. @protected */
+  _itemsDecorated() {}
+
+  /**
+   * @protected
+   * @param {HTMLElement} element
+   * @param {boolean} segmentBoundary
+   */
+  _decorateElement(element, segmentBoundary) {
+    // Set role
+    this._decorateItem?.(element, this._behavior);
+
+    // Set tabindex
+    element.setAttribute(
+      DatasetName.AUTHOR_TABINDEX,
+      this._authorTabindex(element) ?? "none",
+    );
+    this._writeTabindex(element, segmentBoundary ? "0" : "-1");
+  }
+
+  /**
+   * The author `tabindex` to save before decorating `element`.
+   * @protected
+   * @param {HTMLElement} element
+   * @returns {string|null}
+   */
+  _authorTabindex(element) {
+    return element.getAttribute("tabindex");
+  }
+
+  /**
+   * The item that becomes the tab stop after decoration.
+   * @protected
+   * @returns {HTMLElement|null}
+   */
+  _startItem() {
+    return this._current ?? this._items.start ?? this._items.first?.() ?? null;
+  }
+
+  /** @protected */
+  _undecorateItems() {
+    this._disableFocusabilityProxy();
 
     let undecorated = false;
 
-    // Items can have left the flat tree (for example after slot reassignment).
-    for (const element of this.#decoratedItems) {
-      if (itemOwners.get(element) !== this) {
-        continue;
-      }
-      itemOwners.delete(element);
+    for (const element of this._decoratedElements()) {
       undecorated = true;
 
       // Restore role
-      this.#decorateItem?.(element, null);
+      this._decorateItem?.(element, null);
 
-      // Restore tabindex
-      const authorTabIndex = element.getAttribute(DatasetName.AUTHOR_TABINDEX);
-      if (authorTabIndex !== null) {
-        if (authorTabIndex === "none") {
-          setItemTabindex(element, null);
-        } else {
-          setItemTabindex(element, authorTabIndex);
-        }
-        element.removeAttribute(DatasetName.AUTHOR_TABINDEX);
-      }
+      this._restoreTabindex(element);
     }
-    this.#decoratedItems.clear();
 
-    this.#items.undecorate?.();
+    this._items.undecorate?.();
 
     if (undecorated) {
-      this.#items.flush?.();
-    }
-  }
-
-  #decorateItemControls() {
-    if (!this.#definition.itemcontrols || !this.#items.controls) {
-      this.#undecorateItemControls();
-      return;
-    }
-
-    const previous = this.#itemControls;
-    this.#itemControls = new Map();
-    this.#controlsByItem = new Map();
-    for (const { element, item } of this.#items.controls.items()) {
-      this.#itemControls.set(element, item);
-      let controls = this.#controlsByItem.get(item);
-      if (!controls) {
-        controls = [];
-        this.#controlsByItem.set(item, controls);
-      }
-      controls.push(element);
-    }
-    for (const element of previous.keys()) {
-      if (!this.#itemControls.has(element)) {
-        releaseControl(element, this);
-      }
-    }
-
-    // Items and their controls may have changed: reapply every control.
-    this.#appliedActiveItem = undefined;
-    this.#applyItemControls(this.#activeItem());
-  }
-
-  #undecorateItemControls() {
-    for (const element of this.#itemControls.keys()) {
-      releaseControl(element, this);
-    }
-    this.#itemControls.clear();
-    this.#controlsByItem.clear();
-    this.#appliedActiveItem = undefined;
-  }
-
-  /** @param {HTMLElement|null} activeItem */
-  #applyItemControls(activeItem) {
-    if (activeItem === this.#appliedActiveItem) {
-      return;
-    }
-    if (this.#appliedActiveItem === undefined) {
-      for (const [element, item] of this.#itemControls) {
-        setControlActive(element, this, item === activeItem);
-      }
-    } else {
-      // Only the previously and newly active items' controls change.
-      for (const element of this.#controlsByItem.get(this.#appliedActiveItem) ??
-        []) {
-        setControlActive(element, this, false);
-      }
-      for (const element of this.#controlsByItem.get(activeItem) ?? []) {
-        setControlActive(element, this, true);
-      }
-    }
-    this.#appliedActiveItem = activeItem;
-    this.#items.flush?.();
-  }
-
-  #activeItem() {
-    let target = this.#owner.ownerDocument.activeElement;
-    while (target?.shadowRoot?.activeElement) {
-      target = target.shadowRoot.activeElement;
-    }
-    if (!target || !nodeContains(this.#owner, target)) {
-      return null;
-    }
-    return (
-      this.#associatedItem(target) ??
-      (this.#behavior === BehaviorToken.GRID && this.#items.contains(target)
-        ? this.#items.itemForNode?.(target)
-        : null) ??
-      ((this.#items.isItem?.(target) ?? this.#items.contains(target))
-        ? target
-        : null)
-    );
-  }
-
-  #observeFocusRoots() {
-    const ownerRoot = this.#owner.getRootNode();
-    for (const element of [
-      ...this.#decoratedItems,
-      ...this.#itemControls.keys(),
-    ]) {
-      for (
-        let node = element;
-        node;
-        node = /** @type {HTMLElement} */ (node.assignedSlot)
-      ) {
-        this.#observeFocusRoot(node.getRootNode(), ownerRoot);
-      }
+      this._items.flush?.();
     }
   }
 
   /**
-   * @param {Node} root
-   * @param {Node} ownerRoot
+   * @protected
+   * @returns {Iterable<HTMLElement>}
    */
-  #observeFocusRoot(root, ownerRoot) {
-    while (root instanceof ShadowRoot && root !== ownerRoot) {
-      if (!this.#focusRoots.has(root)) {
-        const controller = new AbortController();
-        this.#focusRoots.set(root, controller);
-        const opts = { signal: controller.signal };
-        // Internal transitions retarget to one host and never reach the owner.
-        root.addEventListener(
-          "focusin",
-          (evt) => batchWrites(() => this.#handleFocusin(evt)),
-          opts,
-        );
-        root.addEventListener(
-          "focusout",
-          (evt) => batchWrites(() => this.#handleFocusout(evt)),
-          opts,
-        );
-      }
-      root = root.host.getRootNode();
+  *_decoratedElements() {
+    for (const { element } of this._items.items()) {
+      yield element;
     }
   }
 
-  /** @param {HTMLElement} element */
-  #associatedItem(element) {
-    return this.#definition.itemcontrols
-      ? (this.#items.controls?.itemForNode(element) ?? null)
-      : null;
+  /**
+   * @protected
+   * @param {HTMLElement} element
+   */
+  _restoreTabindex(element) {
+    const authorTabIndex = element.getAttribute(DatasetName.AUTHOR_TABINDEX);
+    if (authorTabIndex) {
+      this._writeTabindex(
+        element,
+        authorTabIndex === "none" ? null : authorTabIndex,
+      );
+      element.removeAttribute(DatasetName.AUTHOR_TABINDEX);
+    }
   }
 
-  /** @param {KeyboardEvent} evt */
-  #handleKeydown(evt) {
+  /**
+   * @protected
+   * @param {KeyboardEvent} evt
+   */
+  _handleKeydown(evt) {
     const current = evt.composedPath()[0];
 
-    if (evt.defaultPrevented || current === this.#owner) {
+    if (evt.defaultPrevented || current === this._owner) {
       return;
     }
 
@@ -594,80 +384,79 @@ export class FocusGroup {
     // which keeps author event delegation working. `contains()` is
     // intentionally lax so that untraversable (`tabindex=-1`) items still
     // count as ours when focused.
-    if (!this.#items.contains(current)) {
+    if (!this._items.contains(current)) {
       return;
     }
 
-    let target;
+    const target = this._navigate(evt, current);
 
-    if (this.#items.navigate) {
-      target = this.#items.navigate(evt, current, this.#definition);
-    } else {
-      switch (getNavigationDirection(evt, current, this.#definition.axis)) {
-        case "start":
-          target = this.#items.first();
-          break;
-        case "end":
-          target = this.#items.last();
-          break;
-        case "forward":
-          target = this.#items.next(current);
-          if (!target && this.#definition.wrap) {
-            target = this.#items.first();
-          }
-          break;
-        case "backward":
-          target = this.#items.previous(current);
-          if (!target && this.#definition.wrap) {
-            target = this.#items.last();
-          }
-          break;
-      }
-    }
-
-    // A grid source can be a non-item node inside a cell; its cell target
-    // holds the tab stop and is the one to demote.
-    const source =
-      this.#behavior === BehaviorToken.GRID && !this.#items.isItem?.(current)
-        ? (this.#items.itemForNode?.(current) ?? current)
-        : current;
     if (target && target !== current) {
-      if (source === target) {
-        setItemTabindex(target, "0");
-        target.focus();
-      } else {
-        this.#advanceFocus(source, target, true);
-      }
-      // Author focus handlers may synchronously redirect to another item.
-      const active = this.#activeItem();
-      if (active) {
-        if (active !== target) {
-          this.#advanceFocus(target, active);
-        }
-        this.#current = active;
-      }
-      this.#applyItemControls(active);
+      this._moveFocus(current, target);
       evt.preventDefault();
     }
   }
 
-  /** @param {FocusEvent} evt */
-  #handleFocusin(evt) {
-    if (this.#handledFocusEvents.has(evt)) {
-      return;
+  /**
+   * @protected
+   * @param {KeyboardEvent} evt
+   * @param {HTMLElement} current
+   * @returns {HTMLElement|null|undefined}
+   */
+  _navigate(evt, current) {
+    let target;
+
+    switch (getNavigationDirection(evt, current, this._axis)) {
+      case "start":
+        target = this._items.first();
+        break;
+      case "end":
+        target = this._items.last();
+        break;
+      case "forward":
+        target = this._items.next(current);
+        if (!target && this._wrap) {
+          target = this._items.first();
+        }
+        break;
+      case "backward":
+        target = this._items.previous(current);
+        if (!target && this._wrap) {
+          target = this._items.last();
+        }
+        break;
     }
-    this.#handledFocusEvents.add(evt);
+
+    return target;
+  }
+
+  /**
+   * @protected
+   * @param {HTMLElement} current
+   * @param {HTMLElement} target
+   */
+  _moveFocus(current, target) {
+    this._advanceFocus(current, target, true);
+    // Focus events don't cross shadow boundaries for moves within the
+    // same shadow tree, so update _current directly here.
+    this._current = target;
+  }
+
+  /**
+   * @protected
+   * @param {FocusEvent} evt
+   */
+  _handleFocusin(evt) {
     const target = evt.composedPath()[0];
 
     // When the owner is acting as a Tab-entry proxy, redirect focus to the
     // actual tab stop and disable the proxy so it doesn't create an extra stop.
     if (
-      target === this.#owner &&
-      this.#ownerIsProxy &&
-      (!evt.relatedTarget || !nodeContains(this.#owner, evt.relatedTarget))
+      target === this._owner &&
+      this._ownerIsProxy &&
+      (!evt.relatedTarget || !nodeContains(this._owner, evt.relatedTarget))
     ) {
-      const tabStop = this.#current || this.#start;
-      this.#disableFocusabilityProxy();
+      const tabStop = this._current || this._start;
+      this._disableFocusabilityProxy();
       if (tabStop) {
         tabStop.focus();
       }
@@ -675,79 +464,63 @@ export class FocusGroup {
       return;
     }
 
-    const associatedItem =
-      this.#associatedItem(target) ??
-      (this.#behavior === BehaviorToken.GRID && this.#items.contains(target)
-        ? this.#items.itemForNode?.(target)
-        : null);
-    if (!associatedItem && !this.#items.contains(target)) {
-      this.#applyItemControls(null);
-      return;
-    }
+    this._focusItem(target, evt);
+  }
 
-    if (
-      associatedItem &&
-      associatedItem !== target &&
-      this.#tabDirection.reverse &&
-      evt.relatedTarget &&
-      !nodeContains(this.#owner, evt.relatedTarget)
-    ) {
-      associatedItem.focus();
+  /**
+   * Handles focus moving to `target`.
+   * @protected
+   * @param {HTMLElement} target
+   * @param {FocusEvent} [evt] - The focus event, for subclasses.
+   */
+  // biome-ignore lint/correctness/noUnusedFunctionParameters: Used by subclasses.
+  _focusItem(target, evt) {
+    if (!this._items.contains(target)) {
       return;
     }
 
     // Once focus is inside the group, disable the owner proxy so it doesn't
     // create an extra Tab stop when the user Shift+Tabs out.
-    if (this.#ownerIsProxy) {
-      this.#disableFocusabilityProxy();
+    if (this._ownerIsProxy) {
+      this._disableFocusabilityProxy();
     }
 
-    const prev = this.#current;
-    this.#current = associatedItem ?? target;
+    const prev = this._current;
+    this._current = target;
 
-    if (prev === this.#current) {
-      this.#applyItemControls(this.#activeItem());
+    if (prev === target) {
       return;
     }
 
-    this.#applyItemControls(this.#current);
-
-    if (associatedItem && associatedItem.tabIndex < 0) {
-      const transferFrom = prev ?? this.#start;
-      if (transferFrom && transferFrom !== associatedItem) {
-        this.#advanceFocus(transferFrom, associatedItem);
-      }
-    } else if (!associatedItem && target.tabIndex < 0) {
-      const transferFrom = prev ?? this.#start;
+    if (target.tabIndex < 0) {
+      const transferFrom = prev ?? this._start;
       if (transferFrom) {
-        this.#advanceFocus(transferFrom, target);
+        this._advanceFocus(transferFrom, target);
       }
     }
   }
 
-  /** @param {FocusEvent} evt */
-  #handleFocusout(evt) {
-    if (this.#handledFocusEvents.has(evt)) {
-      return;
-    }
-    this.#handledFocusEvents.add(evt);
+  /**
+   * @protected
+   * @param {FocusEvent} evt
+   */
+  _handleFocusout(evt) {
     const focusLeavingGroup =
-      !evt.relatedTarget || !nodeContains(this.#owner, evt.relatedTarget);
+      !evt.relatedTarget || !nodeContains(this._owner, evt.relatedTarget);
 
     // When focus leaves the group, re-enable the owner as a Tab-entry proxy
     // so Tab can re-enter the group to reach the tab stop.
     if (focusLeavingGroup) {
-      this.#applyItemControls(null);
-      const tabStop = this.#memory ? this.#current || this.#start : this.#start;
+      const tabStop = this._memory ? this._current || this._start : this._start;
       if (tabStop) {
-        this.#enableFocusabilityProxy(tabStop);
+        this._enableFocusabilityProxy(tabStop);
       }
     }
 
     if (
-      (evt.relatedTarget && nodeContains(this.#owner, evt.relatedTarget)) ||
-      this.#memory ||
-      !this.#start
+      (evt.relatedTarget && nodeContains(this._owner, evt.relatedTarget)) ||
+      this._memory ||
+      !this._start
     ) {
       return;
     }
@@ -758,58 +531,66 @@ export class FocusGroup {
     // undecorate+decorate cycle — the latter churns the owner proxy tabindex
     // synchronously inside focusout, which can race with the browser's
     // tab-target resolution and pull focus back to the owner proxy.
-    const prev = this.#current;
+    const prev = this._current;
 
-    this.#current = null;
+    this._current = null;
 
-    const nextStart = this.#items.start ?? this.#items.first?.() ?? null;
+    const nextStart = this._items.start ?? this._items.first?.() ?? null;
 
-    if (prev !== this.#start || nextStart !== this.#start) {
-      for (const { element, segmentBoundary } of this.#items.items()) {
-        setItemTabindex(element, segmentBoundary ? "0" : "-1");
+    if (prev !== this._start || nextStart !== this._start) {
+      for (const { element, segmentBoundary } of this._items.items()) {
+        this._writeTabindex(element, segmentBoundary ? "0" : "-1");
       }
 
       if (nextStart) {
-        setItemTabindex(nextStart, "0");
-        this.#start = nextStart;
+        this._writeTabindex(nextStart, "0");
+        this._start = nextStart;
       }
 
-      this.#items.flush?.();
+      this._items.flush?.();
     }
   }
 
   /**
    * If the tab stop is inside a shadow DOM, sets `tabindex=0` on the
    * focusgroup owner so the browser's Tab navigation can land on it, at
-   * which point `#handleFocusin` will redirect focus to the real tab stop.
+   * which point `_handleFocusin` will redirect focus to the real tab stop.
    * @param {HTMLElement} tabStop - The actual focusable tab stop element.
+   * @protected
    */
-  #enableFocusabilityProxy(tabStop) {
+  _enableFocusabilityProxy(tabStop) {
     const rootNode = (tabStop.assignedSlot ?? tabStop).getRootNode();
     const hasFocusableHost =
       rootNode instanceof ShadowRoot &&
       rootNode.host.hasAttribute(DatasetName.AUTHOR_TABINDEX);
 
-    if (this.#ownerIsProxy || !hasFocusableHost) {
+    if (this._ownerIsProxy || !hasFocusableHost) {
       return;
     }
 
-    this.#ownerTabindexBeforeProxy = this.#owner.getAttribute("tabindex");
-    writeTabindex(this.#owner, "0");
-    this.#ownerIsProxy = true;
+    this._ownerTabindexBeforeProxy = this._owner.getAttribute("tabindex");
+    this._writeTabindex(this._owner, "0");
+    this._ownerIsProxy = true;
+
+    this._flush();
   }
 
-  /** Undoes `#enableFocusabilityProxy`. */
-  #disableFocusabilityProxy() {
-    if (!this.#ownerIsProxy) {
+  /**
+   * Undoes `_enableFocusabilityProxy`.
+   * @protected
+   */
+  _disableFocusabilityProxy() {
+    if (!this._ownerIsProxy) {
       return;
     }
 
-    writeTabindex(this.#owner, this.#ownerTabindexBeforeProxy);
+    this._writeTabindex(this._owner, this._ownerTabindexBeforeProxy);
 
-    this.#ownerIsProxy = false;
-    this.#ownerTabindexBeforeProxy = null;
-    this.#items.flush?.();
+    this._ownerIsProxy = false;
+    this._ownerTabindexBeforeProxy = null;
+    this._items.flush?.();
+
+    this._flush();
   }
 
   /**
@@ -823,20 +604,45 @@ export class FocusGroup {
    * @param {HTMLElement} next - The item to receive focus.
    * @param {boolean} [shouldCallFocus=false] - Whether to programmatically
    *     call `focus()` on the target element.
+   * @protected
    */
-  #advanceFocus(prev, next, shouldCallFocus = false) {
-    setItemTabindex(next, "0");
-    setItemTabindex(
-      prev,
-      (this.#items.sameSegment?.(prev, next) ?? true) ? "-1" : "0",
-    );
-
-    // Focus is moving within the group, so the owner proxy should stay
-    // disabled (it was disabled in #handleFocusin). Just clear in case any
-    // lingered.
-    this.#disableFocusabilityProxy();
+  _advanceFocus(prev, next, shouldCallFocus = false) {
+    this._writeTabindex(next, "0");
     if (shouldCallFocus) {
       next.focus();
     }
+    this._writeTabindex(
+      prev,
+      (this._items.sameSegment?.(prev, next) ?? true) ? "-1" : "0",
+    );
+
+    // Focus is moving within the group, so the owner proxy should stay
+    // disabled (it was disabled in _handleFocusin). Just clear in case any
+    // lingered.
+    this._disableFocusabilityProxy();
+
+    this._flush();
+  }
+
+  /**
+   * Writes a `tabindex` attribute, or removes it when `value` is `null`.
+   * @protected
+   * @param {HTMLElement} element
+   * @param {string|null} value
+   */
+  _writeTabindex(element, value) {
+    if (value === null) {
+      element.removeAttribute("tabindex");
+    } else {
+      element.setAttribute("tabindex", value);
+    }
+  }
+
+  /**
+   * Discards observer records caused by the polyfill's own writes.
+   * @protected
+   */
+  _flush() {
+    flushAllObservers();
   }
 }
