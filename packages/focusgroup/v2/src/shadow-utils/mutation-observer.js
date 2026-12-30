@@ -94,15 +94,6 @@ class ShadowMutationObserver extends BaseShadowMutationObserver {
     super._removeSubObserver(shadowRoot);
   }
 
-  // Also stops observing nested shadow roots of removed content.
-  _removeShadowObserver(key) {
-    const shadowRoot = key instanceof ShadowRoot ? key : key.shadowRoot;
-    if (shadowRoot) {
-      this._walkShadows(shadowRoot, true);
-      this._removeSubObserver(shadowRoot);
-    }
-  }
-
   disconnect() {
     super.disconnect();
     for (const observer of this.#assignedObservers.values()) {

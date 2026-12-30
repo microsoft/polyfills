@@ -65,3 +65,18 @@ test("moving a wrapper within the document keeps the owner's instance", async ({
     ),
   ).toEqual({ before: true, after: true, sameInstance: true });
 });
+
+test("the polyfill root is not an owner unless it has a focusgroup attribute", async ({
+  page,
+}) => {
+  await page.setContent(toolbar);
+  const owners = await page.evaluate(async () => {
+    const { polyfillBodyAndObserve } = await import("/src/polyfill.js");
+    polyfillBodyAndObserve();
+    await new Promise(requestAnimationFrame);
+    return [...globalThis.__FOCUSGROUP_POLYFILL__.m.keys()].map(
+      (element) => element.localName,
+    );
+  });
+  expect(owners).toEqual(["div"]);
+});

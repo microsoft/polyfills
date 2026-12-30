@@ -296,7 +296,8 @@ export function getGridNavigationDirection(event, owner) {
  */
 let focusgroupCount = 0;
 export function generateUniqueId() {
-  return String(focusgroupCount++);
+  // Namespaced so stable and V2 groups on one page never share an item ID.
+  return `v2-${focusgroupCount++}`;
 }
 
 /**

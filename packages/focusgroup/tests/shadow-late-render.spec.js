@@ -99,16 +99,3 @@ test.describe("focusgroup rendered into a shadow root after polyfilling", () => 
     },
   );
 });
-
-test("the polyfill root is not an owner unless it has a focusgroup attribute", async ({
-  page,
-}, { project }) => {
-  await polyfillThenRender(page, project, GROUP, "");
-
-  const owners = await page.evaluate(async () => {
-    const { state } = await import("/build/global-state.mjs");
-    return [...(state.m?.keys() ?? [])].map((el) => el.localName);
-  });
-
-  expect(owners).toEqual(["div"]);
-});

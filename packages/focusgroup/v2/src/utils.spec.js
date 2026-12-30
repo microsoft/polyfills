@@ -1105,6 +1105,20 @@ test.describe("V2 differences", () => {
     await page.goto("/test.html");
   });
 
+  test("generateUniqueId() never matches a stable item ID", async ({
+    page,
+  }) => {
+    const shared = await page.evaluate(async () => {
+      const stable = await import("/src/utils.js");
+      const v2 = await import("/v2/src/utils.js");
+      const ids = Array.from({ length: 5 }, () => stable.generateUniqueId());
+      return Array.from({ length: 5 }, () => v2.generateUniqueId()).filter(
+        (id) => ids.includes(id),
+      );
+    });
+    expect(shared).toEqual([]);
+  });
+
   test("suppressed authored tabindex parsing matches the browser", async ({
     page,
   }) => {

@@ -183,13 +183,17 @@ export class ShadowMutationObserver {
     walker.nextNode();
   }
 
-  /** @param {Node} key - A shadow root, or an element while walking. */
-  _removeShadowObserver(key) {
-    const subObserver = this._subObservers.get(key);
+  /**
+   * Stops observing a removed shadow root and any shadow roots nested in it.
+   * @param {Node} node - A shadow root, or an element (its host) while walking.
+   */
+  _removeShadowObserver(node) {
+    const shadowRoot =
+      node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? node : node.shadowRoot;
 
-    if (subObserver) {
-      subObserver.disconnect();
-      this._subObservers.delete(key);
+    if (shadowRoot) {
+      this._walkShadows(shadowRoot, true);
+      this._removeSubObserver(shadowRoot);
     }
   }
 
